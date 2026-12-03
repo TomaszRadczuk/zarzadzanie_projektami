@@ -27,7 +27,7 @@ więc nie da się ich obejść z przeglądarki.
 1. Załóż konto na <https://supabase.com> (najprościej „Continue with GitHub”) → **New project**, region **Central EU (Frankfurt)**. Zapisz hasło do bazy.
 2. Menu **SQL Editor** → **New query** → wklej całą zawartość pliku i kliknij **Run**, po kolei:
    1. `supabase/migrations/001_schema.sql`
-   2. `supabase/seed/00_admin.sql` – **najpierw wpisz w nim swój e-mail**
+   2. `supabase/seed/00_admin.sql` – administrator: tomasz.radczuk@gmail.com
    3. `supabase/seed/stach48.sql` – projekt Stachiewicza 48 (31 mieszkań z aneksem kuchennym)
 3. **Authentication → Sign In / Providers → Email**: zostaw włączone. Jeśli nie chcesz, żeby nowe konta musiały potwierdzać e-mail, wyłącz **Confirm email** (wygodniej przy pracownikach i klientach – i tak nikt nic nie zobaczy, dopóki nie dodasz go do projektu).
 4. **Project Settings → API** (lub **Data API / API Keys**): skopiuj **Project URL** i klucz **anon / publishable**. Wklej je do `config.js` (albo podeślij Claude – wrzuci do repo).
