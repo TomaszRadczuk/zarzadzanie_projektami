@@ -28,7 +28,7 @@ więc nie da się ich obejść z przeglądarki.
 2. Menu **SQL Editor** → **New query** → wklej całą zawartość pliku i kliknij **Run**, po kolei:
    1. `supabase/migrations/001_schema.sql`
    2. `supabase/seed/00_admin.sql` – administrator: tomasz.radczuk@gmail.com
-   3. `supabase/seed/stach48.sql` – projekt Stachiewicza 48 (31 mieszkań z aneksem kuchennym)
+   3. `supabase/seed/stach48.sql` – projekt Stachiewicza 48 (31 mieszkań, w każdym aneks kuchenny i szafa ubraniowa)
 3. **Authentication → Sign In / Providers → Email**: zostaw włączone. Jeśli nie chcesz, żeby nowe konta musiały potwierdzać e-mail, wyłącz **Confirm email** (wygodniej przy pracownikach i klientach – i tak nikt nic nie zobaczy, dopóki nie dodasz go do projektu).
 4. **Project Settings → API** (lub **Data API / API Keys**): skopiuj **Project URL** i klucz **anon / publishable**. Wklej je do `config.js` (albo podeślij Claude – wrzuci do repo).
 
@@ -51,7 +51,7 @@ Wejdź na stronę → wpisz swój e-mail i hasło → **Załóż konto z hasłem
 - **Wykonawca w „Moje zadania”**: w **Osoby i godziny** dodaj osobę z tym samym e-mailem i przypisuj jej zadania.
 - **Podwykonawca bez konta** (np. elektryk): dodaj osobę bez e-maila – możesz jej przypisywać zadania i liczyć godziny.
 - **Nowy projekt**: z listy projektów („Nowy projekt”) → Ustawienia → piętra z rzutem (JPG/PNG) → w Rzutach „Edytuj pinezki” i klikaj, gdzie są mieszkania. Albo wyślij rzuty (także PDF) do Claude – doda je do repo razem z plikiem SQL.
-- **Szablon zadań** jest osobny dla każdego projektu (Ustawienia → Szablon zadań).
+- **Szablony zadań** (Ustawienia → Szablony zadań): domyślny dla projektu i osobne dla mebli o danej nazwie (np. „Szafa ubraniowa”).
 - **Raport**: zakładka **Raport** → zakres (projekt / piętro / mieszkanie / osoba) i okres → **Utwórz raport** → **Drukuj / PDF** albo **Pobierz CSV** (otwiera się w Excelu).
 
 ## Zmiany i kolejne wersje
@@ -65,7 +65,7 @@ Wejdź na stronę → wpisz swój e-mail i hasło → **Załóż konto z hasłem
 ```
 index.html, style.css, app.js   strona (bez budowania, zwykły JavaScript)
 config.js                       adres i publiczny klucz Supabase
-plans/<projekt>/                rzuty pięter (obrazy)
+plans/<projekt>/                rzuty pięter (obrazy JPG)
 supabase/migrations/            schemat bazy i uprawnienia
 supabase/seed/                  administrator i dane projektów
 netlify.toml                    ustawienia hostingu
