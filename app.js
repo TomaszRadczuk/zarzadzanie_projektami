@@ -3,7 +3,7 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 
 const CFG = window.APP_CONFIG || {};
 const app = document.getElementById("app"), top = document.getElementById("top");
-const PRESETS = ["Aneks kuchenny", "Szafa", "Półka OSB", "Szafka łazienkowa", "Zabudowa", "Szafki górne IKEA"];
+const PRESETS = ["Aneks kuchenny", "Szafa ubraniowa", "Półka OSB", "Szafka łazienkowa", "Zabudowa", "Szafki górne IKEA"];
 const VIEWS = [["rzuty", "Rzuty"], ["tabela", "Tabela zadań"], ["moje", "Moje zadania"], ["osoby", "Osoby i godziny"], ["uwagi", "Uwagi"], ["raport", "Raport"], ["ustawienia", "Ustawienia"]];
 const ROLE_PL = { admin: "Administrator", wykonawca: "Wykonawca", klient: "Klient" };
 
@@ -96,8 +96,9 @@ const person = id => S.people.find(p => p.id === id);
 function prog(tasks) { let a = 0, d = 0; for (const t of tasks) { if (t.na) continue; a++; if (t.done) d++; } return a ? Math.round(d / a * 100) : 0; }
 const tasksOfUnit = uid => { const ids = new Set(itemsOf(uid).map(i => i.id)); return S.tasks.filter(t => ids.has(t.item_id)); };
 const openNotes = uid => S.notes.filter(n => n.unit_id === uid && !n.ok).length;
-const isContract = t => /kontrakt/i.test(t.name);
-const contracted = it => tasksOf(it.id).some(t => isContract(t) && t.done);
+const templateFor = it => { const m = S.P?.item_templates?.[it?.name]; return Array.isArray(m) ? m : (S.P?.task_template || []); };
+const allTemplateNames = () => { const out = [...(S.P?.task_template || [])]; for (const v of Object.values(S.P?.item_templates || {})) if (Array.isArray(v)) for (const n of v) if (!out.includes(n)) out.push(n); return out; };
+const finished = it => { const ts = tasksOf(it.id); return ts.some(t => !t.na) && prog(ts) === 100; };
 const personName = id => person(id)?.name || "";
 function whoName(email) {
   if (!email) return "";
@@ -196,7 +197,7 @@ function renderTop() {
   let ph = "";
   if (S.P && S.pid && !S.loading) {
     const all = S.tasks; let hp = 0, hd = 0; for (const t of all) { hp += +t.hours || 0; if (t.done) hd += +t.hours || 0; }
-    const stats = [[prog(all) + "%", "zadań wykonanych"], [S.items.filter(contracted).length + " / " + S.items.length, "mebli zakontraktowanych"], [fmtH(hd) + " / " + fmtH(hp) + " h", "godzin wykonanych / zaplanowanych"], [S.notes.filter(n => !n.ok).length, "otwartych uwag"]];
+    const stats = [[prog(all) + "%", "zadań wykonanych"], [S.items.filter(finished).length + " / " + S.items.length, "mebli gotowych"], [fmtH(hd) + " / " + fmtH(hp) + " h", "godzin wykonanych / zaplanowanych"], [S.notes.filter(n => !n.ok).length, "otwartych uwag"]];
     const views = VIEWS.filter(([k]) => k !== "ustawienia" || isAdm()).filter(([k]) => k !== "moje" || S.role !== "klient");
     ph = `<div class="phead"><div><div class="note">${esc([S.P.client, S.P.address].filter(Boolean).join(" · "))} · Twoja rola: ${ROLE_PL[S.role] || "–"}</div><h1>${esc(S.P.name)}</h1></div>
       <div class="stats">${stats.map(([b, s]) => `<div class="stat"><b>${esc(b)}</b><span>${s}</span></div>`).join("")}</div></div>
@@ -254,11 +255,11 @@ function vUnit(u) {
 }
 
 function itemHTML(it) {
-  const ts = tasksOf(it.id), p = prog(ts), c = contracted(it), open = !S.closed.has(it.id), adm = isAdm(), tick = canTick();
+  const ts = tasksOf(it.id), p = prog(ts), open = !S.closed.has(it.id), adm = isAdm(), tick = canTick();
   const rows = ts.map(t => {
     const late = !t.done && !t.na && t.start && t.start < today;
-    const lab = isContract(t) ? (t.done ? "Zakontraktowane" : "Niezakontraktowane") : t.name;
-    const custom = t.from_client || !(S.P.task_template || []).includes(t.name);
+    const lab = t.name;
+    const custom = t.from_client || !templateFor(it).includes(t.name);
     const own = t.from_client && t.created_by === S.me.email, editable = custom && (adm || (own && !t.done));
     const box = `<input type="checkbox" data-a="tk" data-t="${t.id}"${t.done ? " checked" : ""}${tick ? "" : " disabled"} aria-label="${esc(lab)}">`;
     const first = editable
@@ -274,7 +275,7 @@ function itemHTML(it) {
   const phs = S.photos.filter(x => x.item_id === it.id);
   return `<article class="card" id="it-${it.id}"><div class="chd">
    <input class="nm" type="text" value="${esc(it.name)}" data-a="iname" data-i="${it.id}" aria-label="Nazwa mebla"${adm ? "" : " disabled"}>
-   <span class="tag ${c ? "y" : "n"}">${c ? "zakontraktowane" : "niezakontraktowane"}</span><span class="pct">${p}%</span>
+   <span class="pct">${p}%</span>
    <button class="btn sm" data-a="tog" data-i="${it.id}" aria-expanded="${open}">${open ? "Zwiń" : "Rozwiń"}</button></div>
    ${open ? `<div class="cbody"><table class="tasks"><thead><tr><th>Zadanie</th><th>Osoba</th><th>Start</th><th>Godz.</th><th></th></tr></thead><tbody>${rows}</tbody></table>
    ${canClientTask() ? `<div class="add noprint" style="margin:10px 0 0"><input type="text" id="nt-${it.id}" placeholder="${isAdm() ? "Dodaj zadanie do tego mebla" : "Zgłoś nowe zadanie, np. dodatkowa półka"}"><button class="btn sm" data-a="addtask" data-i="${it.id}">Dodaj zadanie</button></div>` : ""}
@@ -301,7 +302,7 @@ function noteHTML(n) {
 
 // ---------- tabela ----------
 function vGrid() {
-  const tpl = S.P.task_template || [];
+  const tpl = allTemplateNames();
   let h = "";
   for (const f of floorsSorted()) {
     h += `<tr class="fl"><td colspan="${tpl.length + 5}">${esc(f.name)}</td></tr>`;
@@ -310,7 +311,7 @@ function vGrid() {
       if (!its.length) h += `<tr><td><a href="#/p/${S.pid}/rzuty/${u.id}">${esc(u.code)}</a></td><td class="note">brak mebli</td>${"<td></td>".repeat(tpl.length + 3)}</tr>`;
       its.forEach((it, i) => {
         const ts = tasksOf(it.id), byName = Object.fromEntries(ts.filter(t => !t.from_client).map(t => [t.name, t]));
-        const extra = ts.filter(t => t.from_client || !tpl.includes(t.name));
+        const extra = ts.filter(t => t.from_client || !templateFor(it).includes(t.name));
         h += `<tr><td>${i ? "" : `<a href="#/p/${S.pid}/rzuty/${u.id}">${esc(u.code)}</a>`}</td><td>${esc(it.name)}</td>${tpl.map(n => {
           const t = byName[n]; if (!t) return `<td class="c note">–</td>`;
           const cl = t.done ? "d" : t.na ? "n" : (t.person_id || t.start) ? "p" : "";
@@ -405,11 +406,11 @@ function reportHTML(r, SEC) {
    <p>${esc(label)} · okres ${fmtD(r.from)} – ${fmtD(r.to)}<br><span class="note">Wygenerowano ${fmtTs(new Date().toISOString())} przez ${esc(whoName(S.me.email))}</span></p>`);
   if (r.sec.sum) {
     const fl = floorsSorted().map(f => { const ids = new Set(unitsOf(f.id).map(u => u.id)); const its = items.filter(i => ids.has(i.unit_id)); const ts = tasks.filter(t => its.some(i => i.id === t.item_id)); return { f, its, ts }; }).filter(x => x.its.length);
-    out.push(`<h2>Podsumowanie postępu</h2><p><b>${prog(tasks)}%</b> zadań wykonanych · ${tasks.filter(t => t.done).length} z ${tasks.filter(t => !t.na).length} · zakontraktowane meble: ${items.filter(contracted).length} z ${items.length}</p>
+    out.push(`<h2>Podsumowanie postępu</h2><p><b>${prog(tasks)}%</b> zadań wykonanych · ${tasks.filter(t => t.done).length} z ${tasks.filter(t => !t.na).length} · gotowe meble: ${items.filter(finished).length} z ${items.length}</p>
      ${r.scope !== "person" ? `<table class="stack"><thead><tr><th>Piętro</th><th class="num">Mieszkań</th><th class="num">Mebli</th><th class="num">Zadania</th><th class="num">%</th></tr></thead><tbody>${fl.map(x => `<tr><td data-l="Piętro">${esc(x.f.name)}</td><td class="num" data-l="Mieszkań">${new Set(x.its.map(i => i.unit_id)).size}</td><td class="num" data-l="Mebli">${x.its.length}</td><td class="num" data-l="Zadania">${x.ts.filter(t => t.done).length} / ${x.ts.filter(t => !t.na).length}</td><td class="num" data-l="%"><b>${prog(x.ts)}%</b></td></tr>`).join("")}</tbody></table>` : ""}`);
   }
   if (r.sec.bytask) {
-    const names = [...new Set([...(S.P.task_template || []), ...tasks.map(t => t.from_client ? "Zgłoszone przez klienta" : t.name)])];
+    const names = [...new Set([...allTemplateNames(), ...tasks.map(t => t.from_client ? "Zgłoszone przez klienta" : t.name)])];
     const grp = n => tasks.filter(t => (t.from_client ? "Zgłoszone przez klienta" : t.name) === n);
     out.push(`<h2>Postęp wg rodzaju zadania</h2><table class="stack"><thead><tr><th>Zadanie</th><th class="num">Zrobione</th><th class="num">Wszystkie (bez n/d)</th><th class="num">%</th></tr></thead><tbody>${names.map(n => { const g = grp(n); return g.length ? `<tr><td data-l="Zadanie">${esc(n)}</td><td class="num" data-l="Zrobione">${g.filter(t => t.done).length}</td><td class="num" data-l="Wszystkie">${g.filter(t => !t.na).length}</td><td class="num" data-l="%">${prog(g)}%</td></tr>` : ""; }).join("")}</tbody></table>`);
   }
@@ -454,9 +455,11 @@ function vSettings() {
    <div class="row" style="margin-top:12px"><label class="f">Nowe piętro / część<input type="text" id="f-name" placeholder="np. Piętro 1 albo Parter"></label><label class="f">Rzut (JPG/PNG)<input type="file" accept="image/*" id="f-plan"></label><button class="btn pri" data-a="addfloor">Dodaj piętro</button></div>
    <p class="note">Rzut w PDF: zapisz stronę jako obraz albo wyślij PDF do Claude, który doda go do repozytorium. Mieszkania dodajesz w „Rzutach” → „Edytuj pinezki”.</p></div>
 
-  <div class="sec"><h2>Szablon zadań</h2><p class="note">Każdy nowy mebel dostaje te zadania (jedno w linii). Zmiana nie rusza istniejących mebli – użyj przycisku obok, żeby dopisać brakujące.</p>
-   <textarea id="s-tpl" rows="10" style="max-width:520px">${esc((P.task_template || []).join("\n"))}</textarea>
-   <div class="row" style="margin-top:10px"><button class="btn pri" data-a="savetpl">Zapisz szablon</button><button class="btn" data-a="filltpl">Dopisz brakujące zadania do istniejących mebli</button></div></div>
+  <div class="sec"><h2>Szablony zadań</h2><p class="note">Nowy mebel dostaje zadania z szablonu o tej samej nazwie (np. „Szafa ubraniowa”), a jeśli takiego nie ma – z domyślnego. Jedno zadanie w linii. Zmiana nie rusza istniejących mebli – użyj przycisku na dole, żeby dopisać brakujące.</p>
+   <div class="cols"><label class="f">Domyślny (każdy inny mebel)<textarea id="s-tpl" rows="10">${esc((P.task_template || []).join("\n"))}</textarea></label>
+   ${Object.entries(P.item_templates || {}).map(([n, v], i) => `<label class="f"><span>${esc(n)} <button class="x" data-a="deltpl" data-n="${esc(n)}">usuń szablon</button></span><textarea data-tpl="${esc(n)}" rows="10">${esc((Array.isArray(v) ? v : []).join("\n"))}</textarea></label>`).join("")}</div>
+   <div class="row" style="margin-top:10px"><label class="f">Nowy szablon dla mebla o nazwie<input type="text" id="s-newtpl" placeholder="np. Szafka łazienkowa"></label><button class="btn" data-a="addtpl">Dodaj szablon</button></div>
+   <div class="row" style="margin-top:10px"><button class="btn pri" data-a="savetpl">Zapisz szablony</button><button class="btn" data-a="filltpl">Dopisz brakujące zadania do istniejących mebli</button></div></div>
 
   <div class="sec"><h2>Usunięcie projektu</h2><button class="btn ghost" data-a="delproj">Usuń cały projekt</button> <span class="note">Usuwa piętra, meble, zadania i uwagi. Nie da się cofnąć.</span></div>`;
 }
@@ -560,10 +563,17 @@ document.addEventListener("click", async e => {
         await insert("floors", { project_id: S.pid, name: n.slice(0, 60), sort: S.floors.length + 1, plan_url: plan }); b.disabled = false; render(); break;
       }
       case "delfloor": if (!arm(b, "Usunie mieszkania i meble!")) return; await del("floors", b.dataset.f); { const ids = new Set(S.units.filter(u => u.floor_id === b.dataset.f).map(u => u.id)); S.units = S.units.filter(u => !ids.has(u.id)); S.items = S.items.filter(i => !ids.has(i.unit_id)); } render(); break;
-      case "savetpl": { const tpl = $("#s-tpl").value.split("\n").map(s => s.trim()).filter(Boolean).slice(0, 60); const d = await q(sb.from("projects").update({ task_template: tpl }).eq("id", S.pid).select().single()); S.P = d; S.info = "Szablon zapisany."; render(); break; }
+      case "savetpl": case "addtpl": case "deltpl": {
+        const lines = v => v.split("\n").map(s => s.trim()).filter(Boolean).slice(0, 60);
+        const it = {}; document.querySelectorAll("textarea[data-tpl]").forEach(ta => { it[ta.dataset.tpl] = lines(ta.value); });
+        if (a === "addtpl") { const n = $("#s-newtpl").value.trim().slice(0, 120); if (!n) return $("#s-newtpl").focus(); if (!it[n]) it[n] = []; }
+        if (a === "deltpl") { if (!arm(b, "na pewno?")) return; delete it[b.dataset.n]; }
+        const d = await q(sb.from("projects").update({ task_template: lines($("#s-tpl").value), item_templates: it }).eq("id", S.pid).select().single());
+        S.P = d; S.info = a === "addtpl" ? "Dodano szablon – wpisz zadania i zapisz." : "Szablony zapisane."; render(); break;
+      }
       case "filltpl": {
-        const tpl = S.P.task_template || [], rows = [];
-        for (const it of S.items) { const have = new Set(tasksOf(it.id).map(t => t.name)); tpl.forEach((n, i) => { if (!have.has(n)) rows.push({ item_id: it.id, name: n, sort: i + 1 }); }); }
+        const rows = [];
+        for (const it of S.items) { const have = new Set(tasksOf(it.id).map(t => t.name)); templateFor(it).forEach((n, i) => { if (!have.has(n)) rows.push({ item_id: it.id, name: n, sort: i + 1 }); }); }
         for (let i = 0; i < rows.length; i += 500) await q(sb.from("tasks").insert(rows.slice(i, i + 500)));
         await reloadTasks(); S.info = `Dopisano ${rows.length} zadań.`; render(); break;
       }

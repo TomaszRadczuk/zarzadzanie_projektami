@@ -19,9 +19,10 @@ create table if not exists public.projects (
   client        text not null default '',
   address       text not null default '',
   task_template text[] not null default array[
-    'Zakontraktowane','Zamówione','Dostarczone','Zmontowane','Zakup AGD','Podłączenie AGD',
+    'Zamówione','Dostarczone','Zmontowane','Zakup AGD','Podłączenie AGD',
     'Regulacja','Cokoły','Uchwyty','Podłączenie elektryczne','Podłączenie hydrauliczne',
     'Oświetlenie','Silikon','Listwy'],
+  item_templates jsonb not null default '{}'::jsonb,  -- {"Szafa ubraniowa": ["Rozkrój", ...]} – szablon wg nazwy mebla
   archived      boolean not null default false,
   created_at    timestamptz not null default now()
 );
@@ -108,6 +109,8 @@ create table if not exists public.photos (
   created_at timestamptz not null default now()
 );
 
+alter table public.projects add column if not exists item_templates jsonb not null default '{}'::jsonb;
+
 create index if not exists tasks_project_idx on public.tasks(project_id);
 create index if not exists tasks_item_idx    on public.tasks(item_id);
 create index if not exists items_project_idx on public.items(project_id);
@@ -183,13 +186,17 @@ create trigger aa_project before insert on public.photos for each row execute fu
 drop trigger if exists aa_project on public.notes;
 create trigger aa_project before insert on public.notes for each row execute function public.set_project_from_parent();
 
--- Nowy mebel dostaje zadania z szablonu projektu
+-- Nowy mebel dostaje zadania z szablonu: osobnego dla tej nazwy mebla (item_templates) albo domyślnego
 create or replace function public.items_add_tasks() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare tpl text[];
 begin
+  select case when jsonb_typeof(p.item_templates -> new.name) = 'array'
+              then array(select jsonb_array_elements_text(p.item_templates -> new.name))
+              else p.task_template end
+    into tpl from projects p where p.id = new.project_id;
   insert into tasks (project_id, item_id, name, sort)
-  select new.project_id, new.id, t, ord
-  from unnest((select task_template from projects where id = new.project_id)) with ordinality as u(t, ord);
+  select new.project_id, new.id, t, ord from unnest(tpl) with ordinality as u(t, ord);
   return new;
 end $$;
 drop trigger if exists items_tasks on public.items;

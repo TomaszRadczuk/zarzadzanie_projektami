@@ -39,5 +39,15 @@ insert into public.floors (id, project_id, name, sort, plan_url) values ('5a4800
 insert into public.units (id, floor_id, code, x, y, sort) values ('5a480000-0000-4000-8000-0000000a0030', '5a480000-0000-4000-8000-0000000f0004', 'M30', 44.1, 55.4, 30) on conflict (id) do nothing;
 insert into public.units (id, floor_id, code, x, y, sort) values ('5a480000-0000-4000-8000-0000000a0031', '5a480000-0000-4000-8000-0000000f0004', 'M31', 44.8, 48.6, 31) on conflict (id) do nothing;
 
+-- Szablony zadań: aneks kuchenny (domyślny) i szafa ubraniowa
+update public.projects set
+  task_template = array['Zamówione','Dostarczone','Zmontowane','Zakup AGD','Podłączenie AGD','Regulacja','Cokoły','Uchwyty',
+                        'Podłączenie elektryczne','Podłączenie hydrauliczne','Oświetlenie','Silikon','Listwy'],
+  item_templates = '{"Szafa ubraniowa": ["Rozkrój","Montaż","Instalacja","Regulacja","Lustro"]}'::jsonb
+where id = '5a480000-0000-4000-8000-000000000048';
+
 -- Aneks kuchenny w każdym mieszkaniu (zadania dodają się same z szablonu projektu)
-insert into public.items (unit_id, name) select u.id, 'Aneks kuchenny' from public.units u where u.project_id = '5a480000-0000-4000-8000-000000000048' and not exists (select 1 from public.items i where i.unit_id = u.id);
+insert into public.items (unit_id, name) select u.id, 'Aneks kuchenny' from public.units u where u.project_id = '5a480000-0000-4000-8000-000000000048' and not exists (select 1 from public.items i where i.unit_id = u.id and i.name = 'Aneks kuchenny');
+
+-- Szafa ubraniowa w każdym mieszkaniu
+insert into public.items (unit_id, name, sort) select u.id, 'Szafa ubraniowa', 1 from public.units u where u.project_id = '5a480000-0000-4000-8000-000000000048' and not exists (select 1 from public.items i where i.unit_id = u.id and i.name = 'Szafa ubraniowa');
