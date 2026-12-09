@@ -267,7 +267,7 @@ function itemHTML(it) {
       : `<label class="ck">${box}<span>${esc(lab)}</span>${t.from_client ? ` <span class="tag c">od klienta</span>` : ""}</label>`;
     return `<tr class="${t.done ? "done" : ""}${t.na ? " na" : ""}${late ? " late" : ""}">
      <td>${first}</td>
-     <td>${adm ? `<select data-a="tperson" data-t="${t.id}" aria-label="Osoba"><option value="">– osoba –</option>${S.people.map(pp => `<option value="${pp.id}"${pp.id === t.person_id ? " selected" : ""}>${esc(pp.name)}</option>`).join("")}</select>` : `<span class="note">${esc(personName(t.person_id)) || "–"}</span>`}</td>
+     <td>${adm ? `<select data-a="tperson" data-t="${t.id}" aria-label="Osoba"><option value="">–</option>${S.people.map(pp => `<option value="${pp.id}"${pp.id === t.person_id ? " selected" : ""}>${esc(pp.name)}</option>`).join("")}</select>` : `<span class="note">${esc(personName(t.person_id)) || "–"}</span>`}</td>
      <td><input type="date" data-a="tf" data-f="start" data-t="${t.id}" value="${esc(t.start || "")}" aria-label="Start"${tick ? "" : " disabled"}></td>
      <td><input type="number" min="0" step="0.5" inputmode="decimal" data-a="tf" data-f="hours" data-t="${t.id}" value="${t.hours ?? ""}" placeholder="h" aria-label="Godziny"${tick ? "" : " disabled"}></td>
      <td><button class="nd" data-a="na" data-t="${t.id}" aria-pressed="${!!t.na}" title="Nie dotyczy"${tick ? "" : " disabled"}>n/d</button></td></tr>`;
