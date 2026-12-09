@@ -347,7 +347,12 @@ create policy photos_insert on public.photos for insert to authenticated
 drop policy if exists photos_delete on public.photos;
 create policy photos_delete on public.photos for delete to authenticated using (is_admin() or author = my_email());
 
-grant execute on function public.whoami() to authenticated;
+-- Jawne uprawnienia dla zalogowanych (działa też, gdy w Supabase wyłączono
+-- „Grant API access to new tables automatically”). Dostęp do wierszy i tak ograniczają reguły RLS powyżej.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant execute on all functions in schema public to authenticated;
+revoke all on all tables in schema public from anon;
 
 -- ---------- Pliki (zdjęcia, rzuty) -----------------------------------
 
