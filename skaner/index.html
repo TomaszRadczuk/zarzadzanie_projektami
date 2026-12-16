@@ -134,7 +134,7 @@ const ro=new ResizeObserver(size);ro.observe(view);
 (function loop(){requestAnimationFrame(loop);ctl.update();renderer.render(scene,cam)})();
 
 const matBase=()=>new THREE.MeshLambertMaterial({color:dark()?0x3a3a3a:0xe9e9e9,transparent:true,opacity:1,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1,side:THREE.DoubleSide});
-const matSel=new THREE.MeshLambertMaterial({color:ACC,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1,side:THREE.DoubleSide});
+const matSel=new THREE.MeshLambertMaterial({color:ACC,emissive:ACC,emissiveIntensity:0.45,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1,side:THREE.DoubleSide});
 
 function paint(){
   const on=new Set(sel);
@@ -146,6 +146,7 @@ function paint(){
     p.mesh.visible=s||!sel.length||ctxMode;
     p.edges.visible=p.mesh.visible;
     p.edges.material.opacity=sel.length&&!s?0.25:1;
+    p.edges.material.color.set(s?0xffffff:(dark()?0xdddddd:0x111111));
   }
 }
 function fit(list){
@@ -237,6 +238,7 @@ async function loadModel(file){
   parts=[];const eMat=()=>new THREE.LineBasicMaterial({color:dark()?0xdddddd:0x111111,transparent:true});
   obj.traverse(o=>{
     if(!o.isMesh||!o.geometry)return;
+    if(!o.geometry.attributes.normal){const g=o.geometry.index?o.geometry.toNonIndexed():o.geometry;g.computeVertexNormals();o.geometry=g}
     let vis=true;for(let x=o;x;x=x.parent)if(x.visible===false)vis=false;if(!vis)return;
     const dims=plateDims(o);if(!dims)return;
     const mat=matBase();o.material=mat;
