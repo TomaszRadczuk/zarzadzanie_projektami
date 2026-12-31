@@ -38,7 +38,7 @@ main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 40px}
 /* nawigacja */
 #nav{position:sticky;z-index:5;top:0;background:var(--wine);border-bottom:1px solid #8a4155;display:flex;justify-content:center;padding-top:env(safe-area-inset-top)}
 #nav:empty{display:none}
-#nav a{flex:1;max-width:150px;min-height:52px;display:grid;place-items:center;text-decoration:none;color:var(--blush);font-size:13px;border-bottom:2px solid transparent}
+#nav a{flex:1 1 auto;max-width:150px;padding:0 3px;min-height:52px;display:grid;place-items:center;text-decoration:none;color:var(--blush);font-size:13px;border-bottom:2px solid transparent}
 #nav a[aria-current]{color:#fff;border-color:#fff}
 #nav a:focus-visible,#top :focus-visible{outline-color:#fff;outline-offset:-3px}
 /* start */
@@ -122,3 +122,12 @@ dialog::backdrop{background:#24060fb0}
 select.st:disabled{opacity:1;appearance:none;color:var(--ink);padding:4px 14px}
 @font-face{font-family:Cormorant;font-weight:400;font-display:swap;src:url(lib/cormorant-latin-ext-400-normal.woff2) format("woff2");unicode-range:U+0100-02FF,U+1E00-1EFF}
 @font-face{font-family:Cormorant;font-weight:400;font-display:swap;src:url(lib/cormorant-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}
+/* budżet */
+.bsum{margin-bottom:22px}.bsum .big{font:600 26px/1.2 Brygada,serif;margin-bottom:12px}
+.bar{display:flex;height:14px;background:var(--soft);border-radius:3px;overflow:hidden}.bar i{background:var(--blue)}.bar i.p{background:light-dark(#d9a3a5,#8a4c58);border-left:2px solid var(--bg)}
+.bsum dl{display:flex;flex-wrap:wrap;gap:10px 30px;margin:12px 0 8px}.bsum dt{font-size:14px;color:var(--mut)}.bsum dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.k1::before,.k2::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:var(--blue)}.k2::before{background:light-dark(#d9a3a5,#8a4c58)}
+.list>.bu{display:grid;grid-template-columns:1fr auto;gap:0 14px;padding:8px 0}.kw{font-weight:700;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}.kw .mut{font-weight:400;font-size:15px}
+.lock{grid-column:1/-1;justify-self:start;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:4px 14px;border:1px solid var(--line);border-radius:20px;background:none;color:var(--blue);font-size:15px;cursor:pointer}
+.lock.on{background:var(--leaf);border-color:transparent;color:var(--ink)}
+@media(min-width:700px){.list>.bu{grid-template-columns:1fr 130px 150px}.lock{grid-column:auto;justify-self:end}}

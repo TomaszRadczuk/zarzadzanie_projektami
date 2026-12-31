@@ -8,11 +8,12 @@ const PUB = {
   events: "id,wesele_id,title,day,start,finish,kind,categories,proposal_id,place,done,created_at", boards: "*", pins: "*"
 };
 const $ = s => document.querySelector(s), app = $("#app"), topEl = $("#top"), nav = $("#nav"), dlg = $("#dlg");
-const VIEWS = [["start", "Start"], ["propozycje", "Propozycje"], ["kalendarz", "Kalendarz"], ["inspiracje", "Inspiracje"], ["goscie", "Goście"]];
+const VIEWS = [["start", "Start"], ["propozycje", "Propozycje"], ["kalendarz", "Kalendarz"], ["inspiracje", "Inspiracje"], ["goscie", "Goście"], ["budzet", "Budżet"]];
+const PRIV = ["goscie", "budzet", "ustawienia"]; // tylko dla osób z prawem edycji
 const STATUS = [["pomysl", "Pomysł"], ["kontakt", "Pytamy"], ["spotkanie", "Umówione"], ["wybrane", "Wybrane"], ["odpada", "Odpada"]];
 const RSVP = [["lista", "Na liście"], ["zaproszony", "Zaproszony"], ["tak", "Będzie"], ["nie", "Nie będzie"]];
 const KIND = [["spotkanie", "Spotkanie, oglądanie"], ["targi", "Targi, wydarzenie"], ["zadanie", "Do zrobienia"], ["platnosc", "Płatność"], ["inne", "Inne"]];
-const TBL = { props: "wesele_propozycje", events: "wesele_terminy", guests: "wesele_goscie", boards: "wesele_tablice", pins: "wesele_inspiracje" };
+const TBL = { props: "wesele_propozycje", events: "wesele_terminy", guests: "wesele_goscie", budget: "wesele_budzet", boards: "wesele_tablice", pins: "wesele_inspiracje" };
 const MON = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień"];
 
 // ---------- pomocnicze ----------
@@ -39,7 +40,7 @@ const msg = e => {
 const ask = async p => { const { data, error } = await p; if (error) throw error; return data; };
 
 // ---------- stan ----------
-const D = { w: null, props: [], events: [], guests: [], boards: [], pins: [], people: [] };
+const D = { w: null, props: [], events: [], guests: [], budget: [], boards: [], pins: [], people: [] };
 const S = { user: null, phase: "load", err: "", info: "", view: "start", cat: "", sort: "", rsvp: "", q: "", month: today().slice(0, 7), day: today(), board: null, pcat: "", ecat: "", admin: false, edit: false };
 const signed = {};
 const byProp = id => D.props.find(p => p.id === id);
@@ -58,7 +59,7 @@ async function load() {
   // Supabase oddaje najwyżej 1000 wierszy naraz
   const all = async k => { let out = [], n; do { n = await ask(c.from(TBL[k]).select(edit ? "*" : PUB[k]).eq("wesele_id", w.id).order("created_at").order("id").range(out.length, out.length + 999)); out = out.concat(n); } while (n.length === 1000); return out; };
   const [people, ...r] = await Promise.all([edit ? ask(sb.from("wesele_osoby").select("*").eq("wesele_id", w.id)) : [], ...keys.map(all)]);
-  Object.assign(D, { w, people, guests: [] }); keys.forEach((k, i) => D[k] = r[i]); S.edit = edit;
+  Object.assign(D, { w, people, guests: [], budget: [] }); keys.forEach((k, i) => D[k] = r[i]); S.edit = edit;
   const need = [...D.props, ...D.pins].map(x => x.photo).filter(p => p && !signed[p]);
   if (need.length) { const u = await ask(c.storage.from("wesele").createSignedUrls(need, 86400)); u.forEach(x => { if (x.signedUrl) signed[x.path] = x.signedUrl; }); }
 }
@@ -97,7 +98,7 @@ async function remove(k, id) {
   await ask(sb.from(TBL[k]).delete().eq("id", id));
   D[k] = D[k].filter(x => x.id !== id);
   if (r?.photo) sb.storage.from("wesele").remove([r.photo]);
-  if (k === "props") for (const x of [...D.events, ...D.pins]) if (x.proposal_id === id) x.proposal_id = null;
+  if (k === "props") for (const x of [...D.events, ...D.pins, ...D.budget]) if (x.proposal_id === id) x.proposal_id = null;
 }
 async function upload(file) {
   let blob;
@@ -209,6 +210,40 @@ function guestForm(g) {
     fields: [["name", "Imię i nazwisko", "wide"], ["rsvp", "Odpowiedź", "select", RSVP], ["invite", "Wspólne zaproszenie", "text", inv], ["side", "Od kogo", "text", side], ["seat", "Stół", "text", seat], ["child", "Dziecko", "check"], ["lodging", "Potrzebuje noclegu", "check"], ["transport", "Potrzebuje transportu", "check"], ["diet", "Dieta, alergie", "wide"], ["contact", "Telefon lub e-mail", "wide"], ["notes", "Notatki", "area"]],
     save: async o => { must(o.name, "Wpisz imię i nazwisko."); await save("guests", o, g.id); toast("Zapisane"); }
   });
+}
+
+// ---------- budżet ----------
+const cost = b => b.amount == null ? null : b.per_person ? b.amount * heads() : +b.amount;
+const START = [["Sala i menu", "Sala i lokal"], ["Tort i słodkości", "Jedzenie i tort"], ["Alkohol i napoje", "Jedzenie i tort"], ["Opłaty za ślub", "Miejsce ślubu"], ["Fotograf i film", "Fotograf i film"], ["Zespół lub DJ", "Muzyka"], ["Kwiaty i dekoracje", "Kwiaty i dekoracje"], ["Suknia i dodatki", "Stroje i uroda"], ["Garnitur i dodatki", "Stroje i uroda"], ["Fryzura i makijaż", "Stroje i uroda"], ["Obrączki", "Inne"], ["Zaproszenia i papeteria", "Inne"], ["Noclegi gości", "Noclegi"], ["Transport", "Transport"], ["Rezerwa", "Inne"]];
+function budgetForm(b) {
+  const money = v => v === null ? 0 : v;
+  if (b?.locked) return form({
+    title: b.name, row: b, fields: [["paid", "Ile już zapłacone, w zł", "number"]],
+    extra: `<p class="w mut">Decyzja podjęta: ${b.per_person ? zl(b.amount) + " za osobę" : zl(b.amount)}. Możesz tylko dopisywać wpłaty. Żeby zmienić resztę, odblokuj pozycję na liście.</p>${b.notes ? `<p class="w">${esc(b.notes)}</p>` : ""}`,
+    save: async o => { await save("budget", { paid: money(o.paid) }, b.id); toast("Zapisane"); }
+  });
+  const list = [...new Set([...D.w.categories, ...(b?.category ? [b.category] : [])])];
+  form({
+    title: b ? b.name : "Nowa pozycja", row: b || { category: "Inne" }, del: b && ["budget", b.id],
+    fields: [["name", "Na co", "wide"], ["category", "Kategoria", "select", [["", "Bez kategorii"], ...list.map(c => [c, c])]], ["proposal_id", "Propozycja", "select", [["", "Bez powiązania"], ...D.props.filter(p => p.status !== "odpada" || p.id === b?.proposal_id).map(p => [p.id, p.name])]], ["amount", "Kwota w zł", "number"], ["paid", "Już zapłacone", "number"], ["per_person", "Kwota jest za osobę", "check"], ["notes", "Notatki", "area"]],
+    extra: `<p class="w mut sm">Jeśli wybierzesz propozycję i zostawisz pustą kwotę, wpisze się jej cena.</p>`,
+    save: async o => {
+      o.proposal_id = o.proposal_id || null; o.paid = money(o.paid); const p = byProp(o.proposal_id);
+      if (!o.name) o.name = p?.name || ""; must(o.name, "Wpisz, czego dotyczy pozycja.");
+      if (p && o.amount == null && p.price != null) { o.amount = +p.price; o.per_person = p.per_person; }
+      await save("budget", o, b?.id); toast("Zapisane");
+    }
+  });
+}
+function limitForm() {
+  form({ title: "Cały budżet", row: D.w, fields: [["budget", "Ile chcecie wydać, w zł", "number"], ["guests_plan", "Planowana liczba gości", "number"]],
+    save: async o => { whole(o.guests_plan, "Liczba gości musi być całkowita."); D.w = await ask(sb.from("wesele").update(o).eq("id", D.w.id).select().single()); toast("Zapisane"); } });
+}
+async function lock(b) {
+  if (b.amount == null) return toast("Najpierw wpisz kwotę");
+  await save("budget", { locked: true }, b.id);
+  const p = byProp(b.proposal_id), mark = p && p.status !== "wybrane"; if (mark) await save("props", { status: "wybrane" }, p.id);
+  render(); toast(mark ? "Zablokowane. Propozycja oznaczona jako wybrana" : "Zablokowane");
 }
 
 // ---------- Pinterest ----------
@@ -344,11 +379,27 @@ const V = {
     ${[...groups].sort((a, b) => a[0].localeCompare(b[0], "pl")).map(([k, gs]) => `<section class="inv"><h3>${k === "\uffff" ? "Bez wspólnego zaproszenia" : esc(k)}</h3><ul class="list">${gs.map(g => `<li><button class="main" type="button" data-a="guest" data-id="${g.id}"><b>${esc(g.name)}</b><small>${[g.child && "dziecko", g.side, g.seat && "stół " + g.seat, g.diet, g.lodging && "nocleg", g.transport && "transport"].filter(Boolean).map(esc).join(", ")}</small></button><select class="st ${g.rsvp}" data-rsvp="${g.id}" aria-label="Odpowiedź: ${esc(g.name)}">${opts(RSVP, g.rsvp)}</select></li>`).join("")}</ul></section>`).join("") || `<p class="mut">Nikt nie pasuje do tego wyszukiwania.</p>`}`
         : `<div class="empty"><p>Wklej od razu kilka osób, każdą w osobnej linii. Potem zaznaczysz odpowiedzi, diety, noclegi i stoły.</p><button class="btn pri" type="button" data-a="guest-new">Dodaj gości</button></div>`}`;
   },
+  budzet() {
+    const B = D.budget, sum = (l, f = cost) => l.reduce((a, b) => a + (f(b) || 0), 0), plan = sum(B), sure = sum(B.filter(b => b.locked)), paid = sum(B, b => +b.paid), lim = D.w.budget == null ? null : +D.w.budget, left = lim == null ? null : lim - plan, empty = B.filter(b => b.amount == null).length;
+    const ord = c => { const i = D.w.categories.indexOf(c); return i < 0 ? 99 : i; }, L = [...B].sort((a, b) => ord(a.category) - ord(b.category));
+    const pad = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="7" width="10" height="7.5" rx="1.5" fill="currentColor"/></svg>`;
+    const row = b => {
+      const c = cost(b), p = byProp(b.proposal_id);
+      return `<li class="bu${b.locked ? " lk" : ""}"><button class="main" type="button" data-a="bud" data-id="${b.id}"><b>${esc(b.name)}</b><small>${[b.per_person && b.amount != null && `${zl(b.amount)} × ${heads()} os.`, p && p.name !== b.name && p.name, +b.paid ? `zapłacone ${zl(b.paid)}` : ""].filter(Boolean).map(esc).join(", ") || esc(b.category)}</small></button><span class="kw">${c == null ? `<span class="mut">brak kwoty</span>` : zl(c)}</span>${b.locked ? `<button class="lock on" type="button" data-a="unlock" data-id="${b.id}">${pad}Zablokowane</button>` : c == null ? "" : `<button class="lock" type="button" data-a="lock" data-id="${b.id}">Zablokuj</button>`}</li>`;
+    };
+    const w = lim ? Math.max(lim, plan) : plan || 1;
+    return `<div class="head"><h2>Budżet</h2><div class="row"><button class="btn" type="button" data-a="limit">${lim == null ? "Ustaw cały budżet" : "Zmień budżet"}</button><button class="btn pri" type="button" data-a="bud-new">Dodaj pozycję</button></div></div>
+    ${B.length || lim != null ? `<div class="bsum">${lim != null ? `<p class="big ${left < 0 ? "late" : ""}">${left < 0 ? `Plan przekracza budżet o ${zl(-left)}` : `Do rozplanowania zostało ${zl(left)}`}</p>` : `<p class="big">Plan na razie: ${zl(plan)}</p>`}
+      <div class="bar" role="img" aria-label="Zdecydowane ${zl(sure)}, w planie ${zl(plan)}${lim != null ? `, cały budżet ${zl(lim)}` : ""}"><i style="width:${sure / w * 100}%"></i><i class="p" style="width:${(plan - sure) / w * 100}%"></i></div>
+      <dl><div><dt class="k1">Zdecydowane</dt><dd>${zl(sure)}</dd></div><div><dt class="k2">Jeszcze w planie</dt><dd>${zl(plan - sure)}</dd></div>${lim != null ? `<div><dt>Cały budżet</dt><dd>${zl(lim)}</dd></div>` : ""}<div><dt>Zapłacone</dt><dd>${zl(paid)}</dd></div></dl>
+      ${empty && B.length ? `<p class="mut sm">Suma nie obejmuje ${pl(empty, "pozycji", "pozycji", "pozycji")} bez kwoty.</p>` : ""}${!heads() && B.some(b => b.per_person) ? `<p class="late sm">Są kwoty za osobę, ale nie ma liczby gości. Wpisz ją w „${lim == null ? "Ustaw cały budżet" : "Zmień budżet"}”.</p>` : ""}</div>` : ""}
+    ${B.length ? `<ul class="list">${L.map(row).join("")}</ul>` : `<div class="empty"><p>Zacznij od typowej listy wydatków i wpisz swoje kwoty. Gdy zdecydujecie się na coś, zablokuj pozycję, żeby nikt jej przypadkiem nie zmienił.</p><button class="btn pri" type="button" data-a="bud-start">Wstaw typowe pozycje</button></div>`}`;
+  },
   ustawienia() {
     const base = location.origin + location.pathname.replace(/index\.html$/, ""), ics = base + "kalendarz.ics?k=" + D.w.ics_token, me = S.user.id;
     return `<div class="set"><section><h2>Ślub</h2><p>${D.w.guests_plan ? `Planujecie ${pl(D.w.guests_plan, "gościa", "gości", "gości")}. ` : ""}Zbiory: ${D.w.categories.map(esc).join(", ")}.</p><button class="btn" type="button" data-a="set">Zmień nazwę, datę, liczbę gości i zbiory</button></section>
     <section><h2>Kto może edytować</h2><ul class="list" style="width:100%">${D.people.map(p => `<li><span class="main">${esc(p.email)}</span>${p.user_id === me ? `<span class="mut sm">to Ty</span>` : `<button class="lnk" type="button" data-a="kick" data-id="${p.user_id}">Usuń dostęp</button>`}</li>`).join("")}</ul>
-    <p>Wyślij ten link osobie, z którą planujesz. Po założeniu konta będzie mogła zmieniać wszystko. ${D.w.is_public ? "Pozostali mogą tylko oglądać, bez listy gości, kontaktów i notatek." : "Nikt inny nie widzi planu."}</p><input readonly id="inv" aria-label="Link zaproszenia" value="${esc(base + "#dolacz=" + D.w.invite_token)}"><div class="row"><button class="btn pri" type="button" data-a="copy" data-t="inv">Skopiuj link zaproszenia</button><button class="lnk" type="button" data-a="new-token" data-k="invite_token">Unieważnij i utwórz nowy</button></div></section>
+    <p>Wyślij ten link osobie, z którą planujesz. Po założeniu konta będzie mogła zmieniać wszystko. ${D.w.is_public ? "Pozostali mogą tylko oglądać, bez listy gości, budżetu, kontaktów i notatek." : "Nikt inny nie widzi planu."}</p><input readonly id="inv" aria-label="Link zaproszenia" value="${esc(base + "#dolacz=" + D.w.invite_token)}"><div class="row"><button class="btn pri" type="button" data-a="copy" data-t="inv">Skopiuj link zaproszenia</button><button class="lnk" type="button" data-a="new-token" data-k="invite_token">Unieważnij i utwórz nowy</button></div></section>
     <section><h2>Kalendarz w telefonie</h2><p>Terminy ze strony mogą się same pokazywać w kalendarzu telefonu. Na iPhonie dotknij „Dodaj do iPhone’a”. W Kalendarzu Google otwórz na komputerze „Inne kalendarze”, „Z adresu URL” i wklej skopiowany adres.</p><input readonly id="ics" aria-label="Adres kalendarza" value="${esc(ics)}"><div class="row"><a class="btn" href="${esc(ics.replace(/^https?:/, "webcal:"))}">Dodaj do iPhone’a</a><button class="btn" type="button" data-a="copy" data-t="ics">Skopiuj adres kalendarza</button><button class="lnk" type="button" data-a="new-token" data-k="ics_token">Unieważnij i utwórz nowy</button></div><p class="mut sm">Kto ma ten adres, widzi terminy, więc nie publikuj go. Zmiany w Kalendarzu Google mogą pojawiać się z opóźnieniem do doby.</p></section>
     <section><h2>Claude</h2><p>Własny Claude może czytać i uzupełniać ten plan, np. wpisać listę gości z pliku. W Claude dodaj własne złącze (custom connector) i wklej ten adres. Niczego nie usunie, usuwa się tylko tutaj.</p><input readonly id="mcp" aria-label="Adres złącza dla Claude" value="${esc(base + "claude/" + D.w.claude_token)}"><div class="row"><button class="btn" type="button" data-a="copy" data-t="mcp">Skopiuj adres złącza</button><button class="lnk" type="button" data-a="new-token" data-k="claude_token">Unieważnij i utwórz nowy</button></div><p class="mut sm">Kto ma ten adres, widzi też listę gości i może ją zmieniać. Nie przekazuj go nikomu poza Wami.</p></section>
     <section><button class="btn" type="button" data-a="logout">Wyloguj</button></section></div>`;
@@ -376,9 +427,9 @@ function render() {
     return;
   }
   document.title = D.w.name; document.body.classList.toggle("view", !S.edit);
-  if (!S.edit && ["goscie", "ustawienia"].includes(S.view)) S.view = "start";
+  if (!S.edit && PRIV.includes(S.view)) S.view = "start";
   topEl.innerHTML = head();
-  nav.innerHTML = VIEWS.filter(v => S.edit || v[0] !== "goscie").map(([k, n]) => `<a href="#${k}"${S.view === k ? ' aria-current="page"' : ""}>${n}</a>`).join("");
+  nav.innerHTML = VIEWS.filter(v => S.edit || !PRIV.includes(v[0])).map(([k, n]) => `<a href="#${k}"${S.view === k ? ' aria-current="page"' : ""}>${n}</a>`).join("");
   app.innerHTML = (S.err ? Err() : "") + V[S.view]();
   if (S.view === "inspiracje") {
     const b = D.boards.find(x => x.id === S.board); if (b) mountBoard(b);
@@ -404,7 +455,7 @@ function csv() {
   const L = [["Imię i nazwisko", "Zaproszenie", "Od kogo", "Odpowiedź", "Dziecko", "Stół", "Dieta", "Nocleg", "Transport", "Kontakt", "Notatki"], ...D.guests.map(g => [g.name, g.invite, g.side, name(RSVP, g.rsvp), y(g.child), g.seat, g.diet, y(g.lodging), y(g.transport), g.contact, g.notes])];
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + L.map(r => r.map(c).join(";")).join("\r\n")], { type: "text/csv" })); a.download = "goscie.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5e3);
 }
-const EDIT = new Set(["ev-new", "ev", "ev-for", "prop", "prop-new", "guest", "guest-new", "pin", "pin-new", "board-new", "board-del", "set", "go-set", "del", "kick", "new-token", "csv"]);
+const EDIT = new Set(["ev-new", "ev", "ev-for", "prop", "prop-new", "guest", "guest-new", "pin", "pin-new", "board-new", "board-del", "set", "go-set", "del", "kick", "new-token", "csv", "bud", "bud-new", "bud-start", "limit", "lock", "unlock"]);
 const twice = (b, t) => { if (b.dataset.sure) return true; b.dataset.sure = 1; const o = b.textContent; b.textContent = t; setTimeout(() => { delete b.dataset.sure; b.textContent = o; }, 4000); };
 const A = {
   close: () => dlg.close(), "ev-new": () => evForm(null, S.view === "kalendarz" ? { day: S.day } : { day: today() }), ev: b => evForm(D.events.find(e => e.id === b.dataset.id)),
@@ -421,6 +472,9 @@ const A = {
   kick: async b => { if (!twice(b, "Na pewno?")) return; await ask(sb.from("wesele_osoby").delete().eq("wesele_id", D.w.id).eq("user_id", b.dataset.id)); D.people = D.people.filter(p => p.user_id !== b.dataset.id); D.w = await ask(sb.from("wesele").update({ invite_token: crypto.randomUUID(), ics_token: crypto.randomUUID(), claude_token: crypto.randomUUID() }).eq("id", D.w.id).select().single()); render(); toast("Dostęp usunięty, linki zmienione"); },
   "new-token": async b => { if (!twice(b, "Stary przestanie działać. Potwierdź")) return; D.w = await ask(sb.from("wesele").update({ [b.dataset.k]: crypto.randomUUID() }).eq("id", D.w.id).select().single()); render(); toast("Gotowe, wyślij nowy link"); },
   copy: async b => { const i = $("#" + b.dataset.t); try { await navigator.clipboard.writeText(i.value); toast("Skopiowane"); } catch { i.focus(); i.select(); toast("Zaznaczone, skopiuj ręcznie"); } },
+  bud: b => budgetForm(D.budget.find(x => x.id === b.dataset.id)), "bud-new": () => budgetForm(), limit: limitForm, lock: b => lock(D.budget.find(x => x.id === b.dataset.id)),
+  unlock: async b => { if (!twice(b, "Odblokować?")) return; await save("budget", { locked: false }, b.dataset.id); render(); toast("Odblokowane, możesz zmieniać"); },
+  "bud-start": async b => { b.disabled = true; try { D.budget.push(...await ask(sb.from(TBL.budget).insert(START.map(([name, category]) => ({ name, category: D.w.categories.includes(category) ? category : "", wesele_id: D.w.id }))).select())); } finally { b.disabled = false; } render(); },
   retry: () => { S.phase = "load"; render(); boot(); }, logout: async () => { await sb.auth.signOut(); location.hash = ""; location.reload(); },
   signup: async () => {
     const email = $("#em").value.trim().toLowerCase(), password = $("#pw").value; S.err = S.info = "";
