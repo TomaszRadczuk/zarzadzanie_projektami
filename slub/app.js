@@ -200,6 +200,7 @@ function evForm(e, preset = {}) {
 }
 const TYPES = [["d", "Dorosły"], ["c", "Dziecko"], ["t", "Osoba towarzysząca"]], PLUS = "Osoba towarzysząca";
 const typ = g => g.companion ? "t" : g.child ? "c" : "d", kindOf = t => ({ child: t === "c", companion: t === "t" });
+const SIDES = ["Klaudia", "Tomek", "Wspólni znajomi"], sideOpts = v => [["", "Nie wybrano"], ...[...new Set([...SIDES, ...(v ? [v] : [])])].map(x => [x, x])];
 const uniq = k => [...new Set(D.guests.map(x => x[k]).filter(Boolean))];
 const rowHtml = () => `<div class="grow"><input type="text" class="nm" aria-label="Imię i nazwisko" placeholder="Imię i nazwisko" autocomplete="off"><select class="tp" aria-label="Kto">${opts(TYPES, "d")}</select></div>`;
 // jedna karta = jedno zaproszenie; dopisanie do istniejącego: preset.group
@@ -208,7 +209,7 @@ function inviteForm(preset = {}) {
   form({
     title: G ? "Dopisz do: " + label : "Kogo zapraszamy razem?", row: { side: preset.side || first?.side || "" }, next: !G,
     pre: `<div class="w" id="rows">${rowHtml()}${G ? "" : rowHtml()}</div><p class="w"><button class="lnk" type="button" data-a="row-add">Dodaj kolejną osobę</button><br><span class="mut sm">Jedna karta to jedno zaproszenie. Puste wiersze pomijamy, a osoba towarzysząca może nie mieć nazwiska.</span></p>`,
-    fields: [["side", "Od kogo", "text", uniq("side").length ? uniq("side") : "np. rodzina panny młodej"], ...(G ? [] : [["invite", "Nazwa zaproszenia (opcjonalnie)", "text", "np. Nowakowie"]])],
+    fields: [["side", "Od kogo", "select", sideOpts(preset.side || first?.side)], ...(G ? [] : [["invite", "Nazwa zaproszenia (opcjonalnie)", "text", "np. Nowakowie"]])],
     save: async o => {
       const l = [...document.querySelectorAll("#rows .grow")].map(e => ({ name: e.querySelector(".nm").value.trim(), t: e.querySelector(".tp").value })).filter(x => x.name || x.t === "t").map(x => ({ name: x.name || PLUS, ...kindOf(x.t) }));
       must(l.length, "Wpisz co najmniej jedną osobę."); must(G || l.some(x => !x.companion), "Wpisz też osobę, której dotyczy zaproszenie.");
@@ -223,7 +224,7 @@ function inviteForm(preset = {}) {
 }
 function pasteForm() {
   form({
-    title: "Wklej listę", cta: "Dodaj", row: {}, fields: [["names", "Każda osoba w osobnej linii", "area", "Anna Kowalska\nJan Kowalski"], ["side", "Od kogo", "text", uniq("side").length ? uniq("side") : "np. rodzina panny młodej"], ["invite", "Wspólne zaproszenie", "text", uniq("invite")]],
+    title: "Wklej listę", cta: "Dodaj", row: {}, fields: [["names", "Każda osoba w osobnej linii", "area", "Anna Kowalska\nJan Kowalski"], ["side", "Od kogo", "select", sideOpts()], ["invite", "Wspólne zaproszenie", "text", uniq("invite")]],
     extra: `<p class="w mut sm">Bez wspólnego zaproszenia każda osoba dostanie własne.</p>`,
     save: async ({ names, ...o }) => {
       const l = names.split("\n").map(s => s.trim()).filter(Boolean); must(l.length, "Wpisz co najmniej jedną osobę.");
@@ -235,7 +236,7 @@ function guestForm(g) {
   if (g.confirmed && !S.edit) return toast("Ten gość jest już zatwierdzony. Zmieni go osoba z pełną edycją.");
   form({
     title: g.name, row: { ...g, tp: typ(g) }, del: ["guests", g.id],
-    fields: [["name", "Imię i nazwisko", "wide"], ["tp", "Kto", "select", TYPES], ...(S.edit ? [["confirmed", "Zatwierdzony gość", "check"]] : []), ["invite", "Wspólne zaproszenie", "text", uniq("invite")], ["side", "Od kogo", "text", uniq("side")], ["rsvp", "Odpowiedź", "select", RSVP], ["seat", "Stół", "text", uniq("seat")], ["lodging", "Potrzebuje noclegu", "check"], ["transport", "Potrzebuje transportu", "check"], ["diet", "Dieta, alergie", "wide"], ["contact", "Telefon lub e-mail", "wide"], ["notes", "Notatki", "area"]],
+    fields: [["name", "Imię i nazwisko", "wide"], ["tp", "Kto", "select", TYPES], ...(S.edit ? [["confirmed", "Zatwierdzony gość", "check"]] : []), ["invite", "Wspólne zaproszenie", "text", uniq("invite")], ["side", "Od kogo", "select", sideOpts(g.side)], ["rsvp", "Odpowiedź", "select", RSVP], ["seat", "Stół", "text", uniq("seat")], ["lodging", "Potrzebuje noclegu", "check"], ["transport", "Potrzebuje transportu", "check"], ["diet", "Dieta, alergie", "wide"], ["contact", "Telefon lub e-mail", "wide"], ["notes", "Notatki", "area"]],
     save: async ({ tp, ...o }) => { if (!o.name && tp === "t") o.name = PLUS; must(o.name, "Wpisz imię i nazwisko."); await save("guests", { ...o, ...kindOf(tp) }, g.id); toast("Zapisane"); }
   });
 }
