@@ -5,13 +5,13 @@ const pub = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSess
 const PUB = {
   wesele: "id,name,day,guests_plan,categories,is_public,created_at",
   props: "id,wesele_id,category,name,status,place,url,price,per_person,capacity,free_dates,photo,created_at",
-  events: "id,wesele_id,title,day,start,finish,kind,proposal_id,place,done,created_at", boards: "*", pins: "*"
+  events: "id,wesele_id,title,day,start,finish,kind,categories,proposal_id,place,done,created_at", boards: "*", pins: "*"
 };
 const $ = s => document.querySelector(s), app = $("#app"), topEl = $("#top"), nav = $("#nav"), dlg = $("#dlg");
 const VIEWS = [["start", "Start"], ["propozycje", "Propozycje"], ["kalendarz", "Kalendarz"], ["inspiracje", "Inspiracje"], ["goscie", "Goście"]];
 const STATUS = [["pomysl", "Pomysł"], ["kontakt", "Pytamy"], ["spotkanie", "Umówione"], ["wybrane", "Wybrane"], ["odpada", "Odpada"]];
 const RSVP = [["lista", "Na liście"], ["zaproszony", "Zaproszony"], ["tak", "Będzie"], ["nie", "Nie będzie"]];
-const KIND = [["spotkanie", "Spotkanie, oglądanie"], ["zadanie", "Do zrobienia"], ["platnosc", "Płatność"], ["inne", "Inne"]];
+const KIND = [["spotkanie", "Spotkanie, oglądanie"], ["targi", "Targi, wydarzenie"], ["zadanie", "Do zrobienia"], ["platnosc", "Płatność"], ["inne", "Inne"]];
 const TBL = { props: "wesele_propozycje", events: "wesele_terminy", guests: "wesele_goscie", boards: "wesele_tablice", pins: "wesele_inspiracje" };
 const MON = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień"];
 
@@ -40,7 +40,7 @@ const ask = async p => { const { data, error } = await p; if (error) throw error
 
 // ---------- stan ----------
 const D = { w: null, props: [], events: [], guests: [], boards: [], pins: [], people: [] };
-const S = { user: null, phase: "load", err: "", info: "", view: "start", cat: "", sort: "", rsvp: "", q: "", month: today().slice(0, 7), day: today(), board: null, pcat: "", admin: false, edit: false };
+const S = { user: null, phase: "load", err: "", info: "", view: "start", cat: "", sort: "", rsvp: "", q: "", month: today().slice(0, 7), day: today(), board: null, pcat: "", ecat: "", admin: false, edit: false };
 const signed = {};
 const byProp = id => D.props.find(p => p.id === id);
 const evs = () => [...D.events].sort((a, b) => (a.day + (a.start || "")).localeCompare(b.day + (b.start || "")));
@@ -119,6 +119,7 @@ function form(o) { // {title, fields:[[key,label,type,extra]], row, save, del, e
   const field = ([k, label, type = "text", x]) => {
     const val = v[k] ?? "", id = "f_" + k;
     if (type === "check") return `<label class="ck"><input type="checkbox" id="${id}"${val ? " checked" : ""}>${label}</label>`;
+    if (type === "multi") return `<fieldset class="w multi" id="${id}"><legend>${label}</legend>${x.map(c => `<label><input type="checkbox" value="${esc(c)}"${(v[k] || []).includes(c) ? " checked" : ""}>${esc(c)}</label>`).join("")}</fieldset>`;
     if (type === "photo") return `<label class="w">${label}${signed[val] ? `<img class="prev" src="${esc(signed[val])}" alt="">` : ""}<input type="file" accept="image/*" id="${id}"></label>`;
     if (type === "select") return `<label>${label}<select id="${id}">${opts(x, val)}</select></label>`;
     if (type === "area") return `<label class="w">${label}<textarea id="${id}"${x ? ` placeholder="${esc(x)}"` : ""}>${esc(val)}</textarea></label>`;
@@ -137,7 +138,8 @@ async function submit(after) {
     const out = {};
     for (const [k, , type] of f.fields) {
       const el = $("#f_" + k);
-      if (type === "check") out[k] = el.checked;
+      if (type === "multi") out[k] = [...el.querySelectorAll("input:checked")].map(i => i.value);
+      else if (type === "check") out[k] = el.checked;
       else if (type === "photo") { if (el.files[0]) out[k] = f.up = f.up || await upload(el.files[0]); }
       else if (type === "number") { if (el.validity.badInput || +el.value < 0) throw new Error("Wpisz liczbę, bez liter i minusa."); out[k] = el.value === "" ? null : +el.value; }
       else if (type === "date" || type === "time") out[k] = el.value || null;
@@ -152,10 +154,12 @@ async function submit(after) {
 }
 const must = (v, m) => { if (!v) throw new Error(m); };
 const whole = (v, m) => { if (v != null && !Number.isInteger(v)) throw new Error(m); };
+// kategorie terminu: zaznaczone ręcznie, a bez nich zbiór powiązanej propozycji
+const cats = e => e.categories?.length ? e.categories : byProp(e.proposal_id) ? [byProp(e.proposal_id).category] : [];
 const evLi = e => {
   const p = byProp(e.proposal_id), late = e.day < today() && !e.done && (e.kind === "zadanie" || e.kind === "platnosc");
   return `<li class="${e.done ? "done" : ""}"><span class="date">${dt(e.day).getDate()}<small>${dt(e.day).toLocaleDateString("pl-PL", { month: "short" })}</small></span>
-  <button class="main" type="button" data-a="ev" data-id="${e.id}"><b>${esc(e.title)}</b><small>${late ? '<span class="late">po terminie</span> ' : ""}${[hm(e.start) + (e.finish ? "–" + hm(e.finish) : ""), p?.name !== e.title && p?.name, e.place || p?.place].filter(Boolean).map(esc).join(", ") || name(KIND, e.kind)}</small></button>
+  <button class="main" type="button" data-a="ev" data-id="${e.id}"><b>${esc(e.title)}</b><small>${late ? '<span class="late">po terminie</span> ' : ""}${[hm(e.start) + (e.finish ? "–" + hm(e.finish) : ""), p?.name !== e.title && p?.name, e.place || p?.place].filter(Boolean).map(esc).join(", ") || name(KIND, e.kind)}</small>${cats(e).length ? `<span class="tags">${cats(e).map(c => `<span>${esc(c)}</span>`).join("")}</span>` : ""}</button>
   <input type="checkbox" data-done="${e.id}"${S.edit ? "" : " disabled"} aria-label="Zrobione: ${esc(e.title)}"${e.done ? " checked" : ""}></li>`;
 };
 
@@ -182,12 +186,12 @@ function propForm(p) {
 function evForm(e, preset = {}) {
   form({
     title: e ? "Termin" : "Nowy termin", row: e || { day: S.day >= today() ? S.day : today(), kind: "spotkanie", ...preset }, del: e && ["events", e.id],
-    fields: [["title", "Co", "wide"], ["day", "Dzień", "date"], ["kind", "Rodzaj", "select", KIND], ["start", "Od", "time"], ["finish", "Do", "time"],
+    fields: [["title", "Co", "wide"], ["day", "Dzień", "date"], ["kind", "Rodzaj", "select", KIND], ["categories", "Czego dotyczy (można kilka)", "multi", [...new Set([...D.w.categories, ...(e?.categories || [])])]], ["start", "Od", "time"], ["finish", "Do", "time"],
     ["proposal_id", "Dotyczy propozycji", "select", [["", "Bez powiązania"], ...D.props.map(p => [p.id, p.name + " (" + p.category + ")"])]], ["place", "Miejsce, jeśli inne"], ["notes", "Notatki", "area"]],
     save: async o => {
       o.proposal_id = o.proposal_id || null; if (!o.title) o.title = byProp(o.proposal_id)?.name || "";
       must(o.title, "Wpisz, czego dotyczy termin."); must(o.day, "Wybierz dzień."); if (o.finish && !o.start) throw new Error("Podaj godzinę rozpoczęcia.");
-      const r = await save("events", o, e?.id); S.day = r.day; S.month = r.day.slice(0, 7); toast("Termin zapisany"); return r;
+      const r = await save("events", o, e?.id); S.day = r.day; S.month = r.day.slice(0, 7); S.ecat = ""; toast("Termin zapisany"); return r;
     }
   });
 }
@@ -302,7 +306,9 @@ const V = {
     ${secs || `<div class="empty"><p>${S.cat ? `W zbiorze „${esc(S.cat)}” nie ma jeszcze propozycji.` : "Tu zbieracie sale, usługodawców, menu i wszystko, co rozważacie."} Przy każdej zapiszesz cenę, kontakt i termin spotkania, który trafi do kalendarza.</p><button class="btn pri" data-a="prop-new" type="button">Dodaj propozycję</button></div>`}`;
   },
   kalendarz() {
-    const [y, m] = S.month.split("-").map(Number), first = new Date(y, m - 1, 1), off = (first.getDay() + 6) % 7, days = new Date(y, m, 0).getDate(), all = evs(), t = today();
+    const [y, m] = S.month.split("-").map(Number), first = new Date(y, m - 1, 1), off = (first.getDay() + 6) % 7, days = new Date(y, m, 0).getDate(), every = evs(), used = [...new Set(every.flatMap(cats))].sort((a, b) => a.localeCompare(b, "pl")), t = today();
+    if (S.ecat && !used.includes(S.ecat)) S.ecat = "";
+    const all = S.ecat ? every.filter(e => cats(e).includes(S.ecat)) : every;
     let c = "";
     for (let i = 0; i < Math.ceil((off + days) / 7) * 7; i++) {
       const d = ymd(new Date(y, m - 1, 1 - off + i)), e = all.filter(x => x.day === d), wed = d === D.w.day;
@@ -310,7 +316,7 @@ const V = {
     }
     const sel = all.filter(x => x.day === S.day), free = D.props.filter(p => p.free_dates);
     return `<div class="head"><h2>${MON[m - 1][0].toUpperCase() + MON[m - 1].slice(1)} ${y}</h2><div class="row"><button class="btn" type="button" data-a="mon" data-n="-1" aria-label="Poprzedni miesiąc">‹</button><button class="btn" type="button" data-a="tod">Dziś</button><button class="btn" type="button" data-a="mon" data-n="1" aria-label="Następny miesiąc">›</button><button class="btn pri" type="button" data-a="ev-new">Dodaj termin</button></div></div>
-    <div class="calw"><div class="cal">${["pon.", "wt.", "śr.", "czw.", "pt.", "sob.", "niedz."].map(x => `<span>${x}</span>`).join("")}${c}</div>
+    ${used.length ? `<div class="chips"><button type="button" data-a="ecat" data-c="" aria-pressed="${!S.ecat}">Wszystkie</button>${used.map(x => `<button type="button" data-a="ecat" data-c="${esc(x)}" aria-pressed="${S.ecat === x}">${esc(x)}</button>`).join("")}</div>` : ""}<div class="calw"><div class="cal">${["pon.", "wt.", "śr.", "czw.", "pt.", "sob.", "niedz."].map(x => `<span>${x}</span>`).join("")}${c}</div>
     <aside><h3>${long(S.day)}</h3>${sel.length ? `<ul class="list">${sel.map(evLi).join("")}</ul>` : `<p class="mut" style="margin-top:6px">${S.day === D.w.day ? "Dzień ślubu." : "Brak terminów tego dnia."}</p>`}
     ${free.length ? `<h3 style="margin-top:26px">Wolne daty z propozycji</h3><ul class="list">${free.map(p => `<li><button class="main" type="button" data-a="prop" data-id="${p.id}"><b>${esc(p.name)}</b><small>${esc(p.free_dates)}</small></button></li>`).join("")}</ul>` : ""}
     ${S.edit ? `<p class="sm" style="margin-top:20px"><a href="#ustawienia">Pokaż te terminy w kalendarzu telefonu</a></p>` : ""}</aside></div>`;
@@ -405,7 +411,7 @@ const A = {
   prop: b => propForm(byProp(b.dataset.id)), "prop-new": () => propForm(), guest: b => guestForm(D.guests.find(g => g.id === b.dataset.id)), "guest-new": () => guestForm(),
   pin: b => pinForm(D.pins.find(p => p.id === b.dataset.id)), "pin-new": () => pinForm(), "board-new": boardForm, set: setForm, csv,
   cat: b => { S.cat = b.dataset.c; S.view === "propozycje" ? render() : go("propozycje"); }, sort: () => { S.sort = !S.sort; render(); }, guests: () => go("goscie"), "go-set": setForm,
-  rsvp: b => { S.rsvp = b.dataset.c; render(); }, pcat: b => { S.pcat = b.dataset.c; render(); }, board: b => { S.board = b.dataset.id; render(); },
+  ecat: b => { S.ecat = b.dataset.c; render(); }, rsvp: b => { S.rsvp = b.dataset.c; render(); }, pcat: b => { S.pcat = b.dataset.c; render(); }, board: b => { S.board = b.dataset.id; render(); },
   day: b => { S.day = b.dataset.d; S.month = S.day.slice(0, 7); S.view === "kalendarz" ? render() : go("kalendarz"); },
   pick: b => { S.day = b.dataset.d; S.month = S.day.slice(0, 7); render(); }, tod: () => { S.day = today(); S.month = S.day.slice(0, 7); render(); },
   mon: b => { const [y, m] = S.month.split("-").map(Number), d = new Date(y, m - 1 + +b.dataset.n, 1); S.month = ymd(d).slice(0, 7); render(); },

@@ -1,6 +1,6 @@
 // Kalendarz ślubny do subskrypcji w telefonie (iCal). Adres z tajnym kluczem jest w Ustawieniach strony /slub/.
 const URL_ = "https://isricwfsexdabgqlpadc.supabase.co", KEY = "sb_publishable_SmBbYZ94M86Ipe2UcdjBIg_sj0g43VV"; // klucz publiczny, jak w config.js
-const KIND = { spotkanie: "Spotkanie", zadanie: "Do zrobienia", platnosc: "Płatność", inne: "" };
+const KIND = { spotkanie: "Spotkanie", targi: "Targi, wydarzenie", zadanie: "Do zrobienia", platnosc: "Płatność", inne: "" };
 const esc = s => String(s ?? "").replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/[,;]/g, m => "\\" + m);
 const utc = d => new Date(d).toISOString().replace(/[-:]|\.\d+/g, "");
 const day = (s, add = 0) => { const d = new Date(s + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + add); return d.toISOString().slice(0, 10).replace(/-/g, ""); };
@@ -24,7 +24,7 @@ export function toIcs(c) {
     L.push("END:VEVENT");
   };
   if (c.day) ev(c.id, c.name, c.day);
-  for (const e of c.events) ev(e.id, e.title, e.day, { start: e.start, finish: e.finish, place: e.place, desc: [KIND[e.kind], e.proposal, e.phone, e.notes].filter(Boolean).join("\n") });
+  for (const e of c.events) ev(e.id, e.title, e.day, { start: e.start, finish: e.finish, place: e.place, desc: [KIND[e.kind], e.categories, e.proposal, e.phone, e.notes].filter(Boolean).join("\n") });
   return [...L, "END:VCALENDAR"].map(fold).join("\r\n") + "\r\n";
 }
 export default async req => {
