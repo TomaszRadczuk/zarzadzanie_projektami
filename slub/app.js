@@ -1,5 +1,12 @@
 // Ślub i wesele. Zwykły moduł JS bez budowania; dane w Supabase (tabele wesele_*), uprawnienia w bazie (RLS).
 const CFG = window.APP_CONFIG, sb = window.supabase.createClient(CFG.url, CFG.key);
+// klient bez logowania: tak widzą stronę wszyscy poza osobami z prawem edycji
+const pub = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "slub-podglad" } });
+const PUB = {
+  wesele: "id,name,day,guests_plan,categories,is_public,created_at",
+  props: "id,wesele_id,category,name,status,place,url,price,per_person,capacity,free_dates,photo,created_at",
+  events: "id,wesele_id,title,day,start,finish,kind,proposal_id,place,done,created_at", boards: "*", pins: "*"
+};
 const $ = s => document.querySelector(s), app = $("#app"), topEl = $("#top"), nav = $("#nav"), dlg = $("#dlg");
 const VIEWS = [["start", "Start"], ["propozycje", "Propozycje"], ["kalendarz", "Kalendarz"], ["inspiracje", "Inspiracje"], ["goscie", "Goście"]];
 const STATUS = [["pomysl", "Pomysł"], ["kontakt", "Pytamy"], ["spotkanie", "Umówione"], ["wybrane", "Wybrane"], ["odpada", "Odpada"]];
@@ -33,7 +40,7 @@ const ask = async p => { const { data, error } = await p; if (error) throw error
 
 // ---------- stan ----------
 const D = { w: null, props: [], events: [], guests: [], boards: [], pins: [], people: [] };
-const S = { user: null, phase: "load", err: "", info: "", view: "start", cat: "", sort: "", rsvp: "", q: "", month: today().slice(0, 7), day: today(), board: "", pcat: "", admin: false };
+const S = { user: null, phase: "load", err: "", info: "", view: "start", cat: "", sort: "", rsvp: "", q: "", month: today().slice(0, 7), day: today(), board: "", pcat: "", admin: false, edit: false };
 const signed = {};
 const byProp = id => D.props.find(p => p.id === id);
 const evs = () => [...D.events].sort((a, b) => (a.day + (a.start || "")).localeCompare(b.day + (b.start || "")));
@@ -42,27 +49,31 @@ const heads = () => D.w.guests_plan || coming();
 const total = p => p.price == null ? null : p.per_person ? p.price * heads() : +p.price;
 
 async function load() {
-  const ws = await ask(sb.from("wesele").select("*").order("created_at").limit(1));
-  D.w = ws[0] || null; if (!D.w) return;
-  const id = D.w.id, keys = Object.keys(TBL);
+  // najpierw jako osoba z prawem edycji, a jeśli nią nie jest – podgląd
+  let c = sb, w = S.user ? (await ask(sb.from("wesele").select("*").order("created_at").limit(1)))[0] : null;
+  const edit = !!w;
+  if (!w) { c = pub; w = (await ask(pub.from("wesele").select(PUB.wesele).order("created_at").limit(1)))[0]; }
+  if (!w) { D.w = null; S.edit = false; return; }
+  const keys = Object.keys(TBL).filter(k => edit || PUB[k]);
   // Supabase oddaje najwyżej 1000 wierszy naraz
-  const all = async t => { let out = [], n; do { n = await ask(sb.from(t).select("*").eq("wesele_id", id).order("created_at").order("id").range(out.length, out.length + 999)); out = out.concat(n); } while (n.length === 1000); return out; };
-  const r = await Promise.all([...keys.map(k => all(TBL[k])), ask(sb.from("wesele_osoby").select("*").eq("wesele_id", id))]);
-  keys.forEach((k, i) => D[k] = r[i]); D.people = r[keys.length];
+  const all = async k => { let out = [], n; do { n = await ask(c.from(TBL[k]).select(edit ? "*" : PUB[k]).eq("wesele_id", w.id).order("created_at").order("id").range(out.length, out.length + 999)); out = out.concat(n); } while (n.length === 1000); return out; };
+  const [people, ...r] = await Promise.all([edit ? ask(sb.from("wesele_osoby").select("*").eq("wesele_id", w.id)) : [], ...keys.map(all)]);
+  Object.assign(D, { w, people, guests: [] }); keys.forEach((k, i) => D[k] = r[i]); S.edit = edit;
   const need = [...D.props, ...D.pins].map(x => x.photo).filter(p => p && !signed[p]);
-  if (need.length) { const u = await ask(sb.storage.from("wesele").createSignedUrls(need, 86400)); u.forEach(x => { if (x.signedUrl) signed[x.path] = x.signedUrl; }); }
+  if (need.length) { const u = await ask(c.storage.from("wesele").createSignedUrls(need, 86400)); u.forEach(x => { if (x.signedUrl) signed[x.path] = x.signedUrl; }); }
 }
 async function boot() {
-  S.err = "";
-  const inv = store.get("wesele_zaproszenie");
-  try {
-    if (inv) { store.set("wesele_zaproszenie", null); await ask(sb.rpc("wesele_dolacz", { p_token: inv })); }
-  } catch (e) { S.err = msg(e); }
+  S.err = ""; let joined = false;
+  const inv = S.user && store.get("wesele_zaproszenie");
+  if (inv) try { await ask(sb.rpc("wesele_dolacz", { p_token: inv })); joined = true; } catch (e) { S.err = msg(e); } finally { store.set("wesele_zaproszenie", null); }
   try {
     await load();
-    if (!D.w) S.admin = !!await ask(sb.rpc("is_admin"));
+    S.admin = !D.w && !!S.user && !!await ask(sb.rpc("is_admin"));
     S.phase = D.w ? "ok" : "new";
-    if (D.w) live();
+    if (S.edit) live();
+    if (S.user && D.w && !S.edit && !S.err) S.err = "To konto nie ma prawa edycji, więc widzisz podgląd.";
+    if (joined && !D.boards.length) { history.replaceState(null, "", "#inspiracje"); S.view = "inspiracje"; toast("Masz dostęp do edycji. Możesz od razu połączyć swój Pinterest."); }
+    else if (!V[S.view]) { history.replaceState(null, "", "#start"); S.view = "start"; }
   } catch (e) { S.err = msg(e); S.phase = "fail"; }
   render();
 }
@@ -73,7 +84,7 @@ function live() {
   chan = sb.channel("wesele"); for (const t of Object.values(TBL)) chan.on("postgres_changes", { event: "*", schema: "public", table: t }, refresh);
   chan.subscribe();
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden && S.phase === "ok") refresh(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.edit) refresh(); });
 
 async function save(k, row, id) {
   const q = id ? sb.from(TBL[k]).update(row).eq("id", id) : sb.from(TBL[k]).insert({ ...row, wesele_id: D.w.id });
@@ -145,7 +156,7 @@ const evLi = e => {
   const p = byProp(e.proposal_id), late = e.day < today() && !e.done && (e.kind === "zadanie" || e.kind === "platnosc");
   return `<li class="${e.done ? "done" : ""}"><span class="date">${dt(e.day).getDate()}<small>${dt(e.day).toLocaleDateString("pl-PL", { month: "short" })}</small></span>
   <button class="main" type="button" data-a="ev" data-id="${e.id}"><b>${esc(e.title)}</b><small>${late ? '<span class="late">po terminie</span> ' : ""}${[hm(e.start) + (e.finish ? "–" + hm(e.finish) : ""), p?.name !== e.title && p?.name, e.place || p?.place].filter(Boolean).map(esc).join(", ") || name(KIND, e.kind)}</small></button>
-  <input type="checkbox" data-done="${e.id}" aria-label="Zrobione: ${esc(e.title)}"${e.done ? " checked" : ""}></li>`;
+  <input type="checkbox" data-done="${e.id}"${S.edit ? "" : " disabled"} aria-label="Zrobione: ${esc(e.title)}"${e.done ? " checked" : ""}></li>`;
 };
 
 function propForm(p) {
@@ -209,13 +220,15 @@ async function pinUrl(text) { // zwraca {pin} albo {board} albo null
   if (!PH.test(u.hostname)) return null;
   const p = u.pathname.split("/").filter(Boolean), pin = u.pathname.match(/^\/pin\/(?:[^/]*--)?(\d+)/);
   if (pin) return { pin: "https://www.pinterest.com/pin/" + pin[1] + "/" };
-  return p.length >= 2 && !["pin", "search", "ideas", "settings"].includes(p[0]) && !p[1].startsWith("_") ? { board: `https://www.pinterest.com/${p[0]}/${p[1]}/`, title: decodeURIComponent(p[1]).replace(/-/g, " ") } : null;
+  if (!p.length || ["pin", "search", "ideas", "settings", "today", "business"].includes(p[0])) return null;
+  if (p.length === 1 || p[1].startsWith("_")) return { board: `https://www.pinterest.com/${p[0]}/`, title: decodeURIComponent(p[0]) }; // cały profil
+  return p.length >= 2 ? { board: `https://www.pinterest.com/${p[0]}/${p[1]}/`, title: decodeURIComponent(p[1]).replace(/-/g, " ") } : null;
 }
 function boardForm() {
   form({
-    title: "Połącz tablicę z Pinteresta", cta: "Połącz", row: {}, fields: [["url", "Link do tablicy", "wide", "https://pin.it/… lub https://www.pinterest.com/…"], ["title", "Nazwa (opcjonalnie)", "wide"]],
-    extra: `<p class="w mut">W Pintereście otwórz tablicę, wybierz „Udostępnij” i skopiuj link. Tablica nie może być ukryta, bo takich Pinterest nie pokazuje poza swoją aplikacją.</p>`,
-    save: async o => { const r = await pinUrl(o.url); must(r?.board, r?.pin ? "To link do pojedynczego pina. Dodaj go przyciskiem „Dodaj inspirację”." : "To nie wygląda na link do tablicy z Pinteresta."); const t = o.title || r.title; const b = await save("boards", { url: r.board, title: t[0].toUpperCase() + t.slice(1) }); S.board = b.id; toast("Tablica połączona"); }
+    title: "Połącz Pinterest", cta: "Połącz", row: {}, fields: [["url", "Link do tablicy albo profilu", "wide", "https://pin.it/… lub https://www.pinterest.com/…"], ["title", "Nazwa (opcjonalnie)", "wide"]],
+    extra: `<p class="w mut">W Pintereście otwórz tablicę albo swój profil, wybierz „Udostępnij” i skopiuj link. Ukrytych tablic Pinterest nie pokazuje poza swoją aplikacją.</p>`,
+    save: async o => { const r = await pinUrl(o.url); must(r?.board, r?.pin ? "To link do pojedynczego pina. Dodaj go przyciskiem „Dodaj inspirację”." : "To nie wygląda na link do tablicy ani profilu z Pinteresta."); const t = o.title || r.title; const b = await save("boards", { url: r.board, title: t[0].toUpperCase() + t.slice(1) }); S.board = b.id; toast("Pinterest połączony"); }
   });
 }
 function pinForm(p) {
@@ -224,7 +237,7 @@ function pinForm(p) {
     fields: [["photo", "Zdjęcie z telefonu", "photo"], ["url", "albo link do pina lub strony", "wide", "https://pin.it/…"], ["title", "Opis", "wide"], ["category", "Zbiór", "select", [["", "Bez zbioru"], ...D.w.categories.map(c => [c, c])]], ["proposal_id", "Dotyczy propozycji", "select", [["", "Bez powiązania"], ...D.props.map(x => [x.id, x.name])]]],
     save: async o => {
       o.proposal_id = o.proposal_id || null; must(o.photo || p?.photo || o.url, "Dodaj zdjęcie albo link.");
-      if (o.url && /pin\.it|pinterest\./i.test(o.url)) { const r = await pinUrl(o.url); if (r?.board) throw new Error("To link do całej tablicy. Dodaj ją przyciskiem „Połącz tablicę”."); must(r?.pin, "Nie rozpoznaję tego linku z Pinteresta."); o.url = r.pin; }
+      if (o.url && /pin\.it|pinterest\./i.test(o.url)) { const r = await pinUrl(o.url); if (r?.board) throw new Error("To link do całej tablicy. Dodaj ją przyciskiem „Połącz Pinterest”."); must(r?.pin, "Nie rozpoznaję tego linku z Pinteresta."); o.url = r.pin; }
       else if (o.url) { o.url = link(o.url); must(o.url, "Adres strony jest nieprawidłowy."); }
       await save("pins", o, p?.id); S.board = ""; toast("Zapisane");
     }
@@ -239,7 +252,7 @@ async function mountBoard(b) {
   const host = $("#board"); if (!host) return;
   if (boardEl[b.id]) return host.replaceChildren(boardEl[b.id]);
   const box = boardEl[b.id] = document.createElement("div"), w = Math.min(1100, host.clientWidth);
-  box.innerHTML = `<a data-pin-do="embedBoard" data-pin-board-width="${w}" data-pin-scale-height="620" data-pin-scale-width="${w < 500 ? 105 : 150}" href="${esc(b.url)}">Otwórz tablicę w Pintereście</a>`;
+  box.innerHTML = `<a data-pin-do="${new URL(b.url).pathname.split("/").filter(Boolean).length > 1 ? "embedBoard" : "embedUser"}" data-pin-board-width="${w}" data-pin-scale-height="620" data-pin-scale-width="${w < 500 ? 105 : 150}" href="${esc(b.url)}">Otwórz tablicę w Pintereście</a>`;
   host.replaceChildren(box);
   // pinit.js przy pierwszym wczytaniu sam zamienia linki na stronie; potem trzeba go wywołać
   const first = !pinit;
@@ -248,7 +261,7 @@ async function mountBoard(b) {
 
 // ---------- widoki ----------
 function ribbon() {
-  const w = D.w.day; if (!w) return `<p style="margin-top:16px"><button class="btn" data-a="go-set" type="button">Ustaw datę ślubu</button></p>`;
+  const w = D.w.day; if (!w) return !S.edit ? "" : `<p style="margin-top:16px"><button class="btn" data-a="go-set" type="button">Ustaw datę ślubu</button></p>`;
   const t = today(), n = diff(t, w); if (n <= 0) return "";
   const W = Math.min(1180, innerWidth) - 40, at = d => diff(t, d) / n * 96 + 1.5, gap = 2600 / W, g = [];
   for (const e of evs()) if (e.day >= t && e.day <= w && !e.done) { const x = at(e.day), l = g.at(-1); l && x - l.x < gap ? l.e.push(e) : g.push({ x, e: [e] }); }
@@ -260,17 +273,17 @@ function ribbon() {
 }
 function head() {
   const n = D.w.day ? diff(today(), D.w.day) : null;
-  return `<div class="brand"><div><h1>${esc(D.w.name)}</h1><p class="mut">${D.w.day ? `${long(D.w.day)}${n > 0 ? `, ${n === 1 ? "to już jutro" : "za\u00a0" + pl(n, "dzień", "dni", "dni").replace(" ", "\u00a0")}` : n === 0 ? ", to dziś" : ""}` : "Data jeszcze nieustalona"}</p></div><a class="btn gear" href="#ustawienia">Ustawienia</a></div>${["start", "kalendarz"].includes(S.view) ? ribbon() : ""}`;
+  return `<div class="brand"><div><h1>${esc(D.w.name)}</h1><p class="mut">${D.w.day ? `${long(D.w.day)}${n > 0 ? `, ${n === 1 ? "to już jutro" : "za\u00a0" + pl(n, "dzień", "dni", "dni").replace(" ", "\u00a0")}` : n === 0 ? ", to dziś" : ""}` : "Data jeszcze nieustalona"}</p></div>${S.edit ? `<a class="btn gear" href="#ustawienia">Ustawienia</a>` : `<a class="lnk gear" href="#edycja">Edytuj</a>`}</div>${["start", "kalendarz"].includes(S.view) ? ribbon() : ""}`;
 }
 const V = {
   start() {
     const t = today(), next = evs().filter(e => !e.done && (e.day >= t || e.kind === "zadanie" || e.kind === "platnosc")).slice(0, 6), yes = D.guests.filter(g => g.rsvp === "tak").length;
     return `<div class="start"><section><div class="head"><h2>Najbliższe terminy</h2><button class="btn pri" data-a="ev-new" type="button">Dodaj termin</button></div>
-    ${next.length ? `<ul class="list">${next.map(evLi).join("")}</ul>` : `<p class="mut">Nic nie jest zaplanowane. Dodaj pierwsze spotkanie albo rzecz do zrobienia.</p>`}</section>
+    ${next.length ? `<ul class="list">${next.map(evLi).join("")}</ul>` : `<p class="mut">Nic nie jest zaplanowane.${S.edit ? " Dodaj pierwsze spotkanie albo rzecz do zrobienia." : ""}</p>`}</section>
     <section><h2>Co już wybrane</h2><ul class="list">${D.w.categories.map(c => {
       const l = D.props.filter(p => p.category === c && p.status !== "odpada"), ch = l.filter(p => p.status === "wybrane");
       return `<li><button class="main" type="button" data-a="cat" data-c="${esc(c)}"><b>${esc(c)}</b><small>${ch.length ? esc(ch.map(p => p.name).join(", ")) : l.length ? pl(l.length, "propozycja", "propozycje", "propozycji") : "brak propozycji"}</small></button>${ch.length ? `<span class="sm" style="background:var(--leaf);padding:3px 10px;border-radius:12px">Wybrane</span>` : ""}</li>`;
-    }).join("")}<li><button class="main" type="button" data-a="guests"><b>Goście</b><small>${D.guests.length ? `${yes} z ${D.guests.length} potwierdziło` : "lista jest pusta"}</small></button></li></ul></section></div>`;
+    }).join("")}${S.edit ? `<li><button class="main" type="button" data-a="guests"><b>Goście</b><small>${D.guests.length ? `${yes} z ${D.guests.length} potwierdziło` : "lista jest pusta"}</small></button></li>` : ""}</ul></section></div>`;
   },
   propozycje() {
     const cats = [...new Set([...D.w.categories, ...D.props.map(p => p.category)])], t = today();
@@ -278,7 +291,7 @@ const V = {
       const tot = total(p), e = evs().find(x => x.proposal_id === p.id && x.day >= t && !x.done), small = p.capacity && heads() > p.capacity, img = signed[p.photo];
       return `<article class="pr ${p.status}${img ? "" : " nof"}">${img ? `<img class="ph" src="${esc(img)}" alt="" data-a="prop" data-id="${p.id}">` : ""}
       <button class="open" type="button" data-a="prop" data-id="${p.id}"><h3>${esc(p.name)}</h3><span class="facts">${p.place ? `<span class="mut">${esc(p.place)}</span>` : ""}${tot != null ? `<span>${p.per_person ? `${zl(p.price)} za osobę${heads() ? `, razem ${zl(tot)} przy ${heads()} os.` : ""}` : zl(tot)}</span>` : ""}${p.capacity ? `<span class="${small ? "late" : ""}">do ${p.capacity} osób${small ? ", za mało miejsca" : ""}</span>` : ""}${p.free_dates ? `<span>wolne: ${esc(p.free_dates)}</span>` : ""}${e ? `<span><b>${short(e.day)}${e.start ? ", " + hm(e.start) : ""}</b> ${esc(e.title === p.name ? "" : e.title)}</span>` : ""}</span></button>
-      <div class="act">${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ""))}">Zadzwoń</a>` : ""}${link(p.url) && p.url ? `<a href="${esc(link(p.url))}" target="_blank" rel="noopener noreferrer">Strona</a>` : ""}<select class="st ${p.status}" data-status="${p.id}" aria-label="Etap: ${esc(p.name)}">${opts(STATUS, p.status)}</select></div></article>`;
+      <div class="act">${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ""))}">Zadzwoń</a>` : ""}${link(p.url) && p.url ? `<a href="${esc(link(p.url))}" target="_blank" rel="noopener noreferrer">Strona</a>` : ""}<select class="st ${p.status}" data-status="${p.id}" aria-label="Etap: ${esc(p.name)}"${S.edit ? "" : " disabled"}>${opts(STATUS, p.status)}</select></div></article>`;
     };
     const ord = { wybrane: 0, spotkanie: 1, kontakt: 2, pomysl: 3, odpada: 4 };
     const secs = cats.filter(c => !S.cat || c === S.cat).map(c => {
@@ -301,19 +314,19 @@ const V = {
     <div class="calw"><div class="cal">${["pon.", "wt.", "śr.", "czw.", "pt.", "sob.", "niedz."].map(x => `<span>${x}</span>`).join("")}${c}</div>
     <aside><h3>${long(S.day)}</h3>${sel.length ? `<ul class="list">${sel.map(evLi).join("")}</ul>` : `<p class="mut" style="margin-top:6px">${S.day === D.w.day ? "Dzień ślubu." : "Brak terminów tego dnia."}</p>`}
     ${free.length ? `<h3 style="margin-top:26px">Wolne daty z propozycji</h3><ul class="list">${free.map(p => `<li><button class="main" type="button" data-a="prop" data-id="${p.id}"><b>${esc(p.name)}</b><small>${esc(p.free_dates)}</small></button></li>`).join("")}</ul>` : ""}
-    <p class="sm" style="margin-top:20px"><a href="#ustawienia">Pokaż te terminy w kalendarzu telefonu</a></p></aside></div>`;
+    ${S.edit ? `<p class="sm" style="margin-top:20px"><a href="#ustawienia">Pokaż te terminy w kalendarzu telefonu</a></p>` : ""}</aside></div>`;
   },
   inspiracje() {
     const b = D.boards.find(x => x.id === S.board), used = D.w.categories.filter(c => D.pins.some(p => p.category === c));
     const l = [...D.pins].reverse().filter(p => !S.pcat || p.category === S.pcat);
     const card = p => {
-      const id = (p.url.match(/^https:\/\/www\.pinterest\.com\/pin\/(\d+)/) || [])[1], cap = p.title || byProp(p.proposal_id)?.name || p.category || "Edytuj opis";
+      const id = (p.url.match(/^https:\/\/www\.pinterest\.com\/pin\/(\d+)/) || [])[1], cap = p.title || byProp(p.proposal_id)?.name || p.category || (S.edit ? "Dodaj opis" : "");
       return `<figure class="pin">${signed[p.photo] ? `<button class="ph" type="button" data-a="pin" data-id="${p.id}" aria-label="Edytuj: ${esc(cap)}"><img src="${esc(signed[p.photo])}" alt="${esc(p.title)}" loading="lazy"></button>` : id ? `<div class="pinf"><iframe src="https://assets.pinterest.com/ext/embed.html?id=${id}" title="${esc(p.title || "Pin z Pinteresta")}" loading="lazy"></iframe></div>` : `<a href="${esc(link(p.url))}" target="_blank" rel="noopener noreferrer">${esc(link(p.url) && new URL(link(p.url)).hostname)}</a>`}<button class="cap" type="button" data-a="pin" data-id="${p.id}">${esc(cap)}</button></figure>`;
     };
-    return `<div class="head"><h2>Inspiracje</h2><div class="row"><button class="btn" type="button" data-a="board-new">Połącz tablicę</button><button class="btn pri" type="button" data-a="pin-new">Dodaj inspirację</button></div></div>
+    return `<div class="head"><h2>Inspiracje</h2><div class="row"><button class="btn" type="button" data-a="board-new">Połącz Pinterest</button><button class="btn pri" type="button" data-a="pin-new">Dodaj inspirację</button></div></div>
     <div class="chips"><button type="button" data-a="board" data-id="" aria-pressed="${!b}">Nasza tablica</button>${D.boards.map(x => `<button type="button" data-a="board" data-id="${x.id}" aria-pressed="${b === x}">Pinterest: ${esc(x.title)}</button>`).join("")}</div>
-    ${b ? `<div id="board"></div><div class="row"><a class="btn" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">Otwórz w Pintereście</a><button class="btn red" type="button" data-a="board-del" data-id="${b.id}">Odłącz tablicę</button></div><p class="mut sm" style="margin-top:10px">Nowe piny dodawaj w Pintereście, tablica pokaże do 50 pinów. Jeśli nic się nie wyświetla, sprawdź, czy tablica nie jest ukryta i czy przeglądarka nie blokuje Pinteresta.</p>`
-        : `${used.length > 1 ? `<div class="chips"><button type="button" data-a="pcat" data-c="" aria-pressed="${!S.pcat}">Wszystkie</button>${used.map(c => `<button type="button" data-a="pcat" data-c="${esc(c)}" aria-pressed="${S.pcat === c}">${esc(c)}</button>`).join("")}</div>` : ""}${l.length ? `<div class="pins">${l.map(card).join("")}</div>` : `<div class="empty"><p>Połącz tablicę z Pinteresta, a jej piny pojawią się tutaj. Możesz też dodawać własne zdjęcia i pojedyncze piny, i przypinać je do propozycji.</p><button class="btn pri" type="button" data-a="board-new">Połącz tablicę</button></div>`}`}`;
+    ${b ? `<div id="board"></div><div class="row"><a class="btn" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">Otwórz w Pintereście</a><button class="btn red" type="button" data-a="board-del" data-id="${b.id}">Odłącz tablicę</button></div><p class="mut sm ed" style="margin-top:10px">Nowe piny dodawaj w Pintereście, tablica pokaże do 50 pinów. Jeśli nic się nie wyświetla, sprawdź, czy tablica nie jest ukryta i czy przeglądarka nie blokuje Pinteresta.</p>`
+        : `${used.length > 1 ? `<div class="chips"><button type="button" data-a="pcat" data-c="" aria-pressed="${!S.pcat}">Wszystkie</button>${used.map(c => `<button type="button" data-a="pcat" data-c="${esc(c)}" aria-pressed="${S.pcat === c}">${esc(c)}</button>`).join("")}</div>` : ""}${l.length ? `<div class="pins">${l.map(card).join("")}</div>` : `<div class="empty"><p>Połącz tablicę z Pinteresta, a jej piny pojawią się tutaj. Możesz też dodawać własne zdjęcia i pojedyncze piny, i przypinać je do propozycji.</p><button class="btn pri" type="button" data-a="board-new">Połącz Pinterest</button></div>`}`}`;
   },
   goscie() {
     const G = D.guests, n = r => G.filter(g => g.rsvp === r).length, live = G.filter(g => g.rsvp !== "nie"), q = S.q.toLowerCase();
@@ -328,15 +341,15 @@ const V = {
   ustawienia() {
     const base = location.origin + location.pathname.replace(/index\.html$/, ""), ics = base + "kalendarz.ics?k=" + D.w.ics_token, me = S.user.id;
     return `<div class="set"><section><h2>Ślub</h2><p>${D.w.guests_plan ? `Planujecie ${pl(D.w.guests_plan, "gościa", "gości", "gości")}. ` : ""}Zbiory: ${D.w.categories.map(esc).join(", ")}.</p><button class="btn" type="button" data-a="set">Zmień nazwę, datę, liczbę gości i zbiory</button></section>
-    <section><h2>Kto ma dostęp</h2><ul class="list" style="width:100%">${D.people.map(p => `<li><span class="main">${esc(p.email)}</span>${p.user_id === me ? `<span class="mut sm">to Ty</span>` : `<button class="lnk" type="button" data-a="kick" data-id="${p.user_id}">Usuń dostęp</button>`}</li>`).join("")}</ul>
-    <p>Wyślij ten link osobie, z którą planujesz. Po założeniu konta zobaczy i będzie mogła zmieniać wszystko.</p><input readonly id="inv" aria-label="Link zaproszenia" value="${esc(base + "#dolacz=" + D.w.invite_token)}"><div class="row"><button class="btn pri" type="button" data-a="copy" data-t="inv">Skopiuj link zaproszenia</button><button class="lnk" type="button" data-a="new-token" data-k="invite_token">Unieważnij i utwórz nowy</button></div></section>
+    <section><h2>Kto może edytować</h2><ul class="list" style="width:100%">${D.people.map(p => `<li><span class="main">${esc(p.email)}</span>${p.user_id === me ? `<span class="mut sm">to Ty</span>` : `<button class="lnk" type="button" data-a="kick" data-id="${p.user_id}">Usuń dostęp</button>`}</li>`).join("")}</ul>
+    <p>Wyślij ten link osobie, z którą planujesz. Po założeniu konta będzie mogła zmieniać wszystko. ${D.w.is_public ? "Pozostali mogą tylko oglądać, bez listy gości, kontaktów i notatek." : "Nikt inny nie widzi planu."}</p><input readonly id="inv" aria-label="Link zaproszenia" value="${esc(base + "#dolacz=" + D.w.invite_token)}"><div class="row"><button class="btn pri" type="button" data-a="copy" data-t="inv">Skopiuj link zaproszenia</button><button class="lnk" type="button" data-a="new-token" data-k="invite_token">Unieważnij i utwórz nowy</button></div></section>
     <section><h2>Kalendarz w telefonie</h2><p>Terminy ze strony mogą się same pokazywać w kalendarzu telefonu. Na iPhonie dotknij „Dodaj do iPhone’a”. W Kalendarzu Google otwórz na komputerze „Inne kalendarze”, „Z adresu URL” i wklej skopiowany adres.</p><input readonly id="ics" aria-label="Adres kalendarza" value="${esc(ics)}"><div class="row"><a class="btn" href="${esc(ics.replace(/^https?:/, "webcal:"))}">Dodaj do iPhone’a</a><button class="btn" type="button" data-a="copy" data-t="ics">Skopiuj adres kalendarza</button><button class="lnk" type="button" data-a="new-token" data-k="ics_token">Unieważnij i utwórz nowy</button></div><p class="mut sm">Kto ma ten adres, widzi terminy, więc nie publikuj go. Zmiany w Kalendarzu Google mogą pojawiać się z opóźnieniem do doby.</p></section>
     <section><button class="btn" type="button" data-a="logout">Wyloguj</button></section></div>`;
   }
 };
 function setForm() {
   form({
-    title: "Ustawienia ślubu", row: { ...D.w, categories: D.w.categories.join("\n") }, fields: [["name", "Nazwa", "wide"], ["day", "Data ślubu", "date"], ["guests_plan", "Planowana liczba gości", "number"], ["categories", "Zbiory, każdy w osobnej linii", "area"]],
+    title: "Ustawienia ślubu", row: { ...D.w, categories: D.w.categories.join("\n") }, fields: [["name", "Nazwa", "wide"], ["day", "Data ślubu", "date"], ["guests_plan", "Planowana liczba gości", "number"], ["categories", "Zbiory, każdy w osobnej linii", "area"], ["is_public", "Każdy, kto zna adres strony, może oglądać plan", "check"]],
     save: async o => {
       must(o.name, "Wpisz nazwę."); whole(o.guests_plan, "Liczba gości musi być całkowita."); o.categories = [...new Set(o.categories.split("\n").map(s => s.trim()).filter(Boolean))]; must(o.categories.length, "Zostaw co najmniej jeden zbiór.");
       D.w = await ask(sb.from("wesele").update(o).eq("id", D.w.id).select().single()); toast("Zapisane");
@@ -349,14 +362,16 @@ function render() {
   if (S.phase !== "ok") {
     topEl.innerHTML = nav.innerHTML = "";
     app.innerHTML = S.phase === "load" ? `<p class="mut">Wczytywanie…</p>`
-      : S.phase === "login" ? `<form class="login" id="login"><h1>Ślub i wesele</h1><p>${store.get("wesele_zaproszenie") ? "Masz zaproszenie do wspólnego planowania. Załóż konto albo zaloguj się, żeby dołączyć." : "Zaloguj się, żeby otworzyć wspólny plan."}</p>${Err()}<label>E-mail<input id="em" type="email" autocomplete="email" value="${esc(em || "")}"></label><label>Hasło<input id="pw" type="password" autocomplete="current-password"></label><button class="btn pri" type="submit">Zaloguj</button><button class="btn" type="button" data-a="signup">Załóż konto</button></form>`
+      : S.phase === "login" ? `<form class="login" id="login"><h1>Ślub i wesele</h1><p>${store.get("wesele_zaproszenie") ? "Masz zaproszenie do wspólnego planowania. Załóż konto albo zaloguj się, żeby dołączyć." : "Logowanie jest potrzebne tylko do edycji."}</p>${Err()}<label>E-mail<input id="em" type="email" autocomplete="email" value="${esc(em || "")}"></label><label>Hasło<input id="pw" type="password" autocomplete="current-password"></label><button class="btn pri" type="submit">Zaloguj</button><button class="btn" type="button" data-a="signup">Załóż konto</button><a class="lnk" href="#start">Wróć do planu</a></form>`
         : S.phase === "new" ? (S.admin ? `<form class="login" id="new"><h1>Zacznijmy od daty</h1>${Err()}<label>Nazwa, np. Wasze imiona<input id="nn" type="text"></label><label>Data ślubu, jeśli już jest<input id="nd" type="date"></label><button class="btn pri" type="submit">Utwórz plan</button></form>`
-          : `<div class="login"><h1>Brak dostępu</h1>${Err()}<p>To konto nie jest dodane do żadnego planu. Poproś o link zaproszenia i otwórz go w tej przeglądarce.</p><button class="btn" type="button" data-a="logout">Wyloguj</button></div>`)
+          : `<div class="login"><h1>Ślub i wesele</h1>${Err()}<p>Plan nie jest jeszcze udostępniony do oglądania.</p>${S.user ? `<button class="btn" type="button" data-a="logout">Wyloguj</button>` : `<a class="btn pri" href="#edycja">Zaloguj się do edycji</a>`}</div>`)
           : `<div class="login"><h1>Nie udało się wczytać planu</h1>${Err()}<button class="btn pri" type="button" data-a="retry">Spróbuj ponownie</button><button class="lnk" type="button" data-a="logout">Wyloguj</button></div>`;
     return;
   }
-  document.title = D.w.name; topEl.innerHTML = head();
-  nav.innerHTML = VIEWS.map(([k, n]) => `<a href="#${k}"${S.view === k ? ' aria-current="page"' : ""}>${n}</a>`).join("");
+  document.title = D.w.name; document.body.classList.toggle("view", !S.edit);
+  if (!S.edit && ["goscie", "ustawienia"].includes(S.view)) S.view = "start";
+  topEl.innerHTML = head();
+  nav.innerHTML = VIEWS.filter(v => S.edit || v[0] !== "goscie").map(([k, n]) => `<a href="#${k}"${S.view === k ? ' aria-current="page"' : ""}>${n}</a>`).join("");
   app.innerHTML = (S.err ? Err() : "") + V[S.view]();
   if (S.view === "inspiracje") {
     const b = D.boards.find(x => x.id === S.board); if (b) mountBoard(b);
@@ -367,8 +382,12 @@ function render() {
 function fitPins() { document.querySelectorAll(".pinf").forEach(p => { const s = p.clientWidth / 236; p.firstElementChild.style.transform = `scale(${s})`; p.style.height = 445 * s + "px"; }); }
 function route() {
   const h = location.hash.slice(1), m = h.match(/^dolacz=([0-9a-f-]{36})$/i);
-  if (m) { store.set("wesele_zaproszenie", m[1]); history.replaceState(null, "", location.pathname); if (S.user) { boot(); } return; }
-  S.view = V[h] ? h : "start"; S.err = ""; if (S.phase === "ok") { render(); scrollTo(0, 0); }
+  if (m) { store.set("wesele_zaproszenie", m[1]); history.replaceState(null, "", location.pathname + "#edycja"); if (S.user) return boot(); S.view = "login"; S.phase = "login"; return render(); }
+  S.err = S.info = "";
+  if (h === "edycja" && !S.user) { S.view = "login"; S.phase = "login"; return render(); }
+  S.view = V[h] ? h : "start";
+  if (S.phase === "login") { S.phase = "load"; render(); return boot(); }
+  if (S.phase === "ok") { render(); scrollTo(0, 0); }
 }
 
 // ---------- zdarzenia ----------
@@ -378,6 +397,7 @@ function csv() {
   const L = [["Imię i nazwisko", "Zaproszenie", "Od kogo", "Odpowiedź", "Dziecko", "Stół", "Dieta", "Nocleg", "Transport", "Kontakt", "Notatki"], ...D.guests.map(g => [g.name, g.invite, g.side, name(RSVP, g.rsvp), y(g.child), g.seat, g.diet, y(g.lodging), y(g.transport), g.contact, g.notes])];
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + L.map(r => r.map(c).join(";")).join("\r\n")], { type: "text/csv" })); a.download = "goscie.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5e3);
 }
+const EDIT = new Set(["ev-new", "ev", "ev-for", "prop", "prop-new", "guest", "guest-new", "pin", "pin-new", "board-new", "board-del", "set", "go-set", "del", "kick", "new-token", "csv"]);
 const twice = (b, t) => { if (b.dataset.sure) return true; b.dataset.sure = 1; const o = b.textContent; b.textContent = t; setTimeout(() => { delete b.dataset.sure; b.textContent = o; }, 4000); };
 const A = {
   close: () => dlg.close(), "ev-new": () => evForm(null, S.view === "kalendarz" ? { day: S.day } : { day: today() }), ev: b => evForm(D.events.find(e => e.id === b.dataset.id)),
@@ -394,7 +414,7 @@ const A = {
   kick: async b => { if (!twice(b, "Na pewno?")) return; await ask(sb.from("wesele_osoby").delete().eq("wesele_id", D.w.id).eq("user_id", b.dataset.id)); D.people = D.people.filter(p => p.user_id !== b.dataset.id); D.w = await ask(sb.from("wesele").update({ invite_token: crypto.randomUUID(), ics_token: crypto.randomUUID() }).eq("id", D.w.id).select().single()); render(); toast("Dostęp usunięty, linki zmienione"); },
   "new-token": async b => { if (!twice(b, "Stary przestanie działać. Potwierdź")) return; D.w = await ask(sb.from("wesele").update({ [b.dataset.k]: crypto.randomUUID() }).eq("id", D.w.id).select().single()); render(); toast("Gotowe, wyślij nowy link"); },
   copy: async b => { const i = $("#" + b.dataset.t); try { await navigator.clipboard.writeText(i.value); toast("Skopiowane"); } catch { i.focus(); i.select(); toast("Zaznaczone, skopiuj ręcznie"); } },
-  retry: () => { S.phase = "load"; render(); boot(); }, logout: async () => { await sb.auth.signOut(); location.replace(location.pathname); },
+  retry: () => { S.phase = "load"; render(); boot(); }, logout: async () => { await sb.auth.signOut(); location.hash = ""; location.reload(); },
   signup: async () => {
     const email = $("#em").value.trim().toLowerCase(), password = $("#pw").value; S.err = S.info = "";
     if (!email || password.length < 8) S.err = "Wpisz e-mail i hasło, które ma co najmniej 8 znaków.";
@@ -404,7 +424,7 @@ const A = {
 };
 document.addEventListener("click", async e => {
   if (e.target === dlg && !dlg.querySelector("form")) return dlg.close();
-  const b = e.target.closest("[data-a]"); if (!b) return;
+  const b = e.target.closest("[data-a]"); if (!b || (!S.edit && EDIT.has(b.dataset.a))) return;
   try { await A[b.dataset.a]?.(b); } catch (x) { const f = dlg.open && $("#ferr"); f ? f.textContent = msg(x) : toast(msg(x)); }
 });
 document.addEventListener("submit", async e => {
@@ -429,5 +449,5 @@ let rw = innerWidth; addEventListener("resize", () => { if (innerWidth !== rw) {
 route();
 sb.auth.onAuthStateChange((ev, s) => {
   const was = S.user?.id; S.user = s?.user || null;
-  if (!s) { S.phase = "login"; render(); } else if (was !== s.user.id) { S.phase = "load"; setTimeout(boot, 0); }
+  if (!s) { if (S.phase !== "login") boot(); } else if (was !== s.user.id) { S.phase = "load"; setTimeout(boot, 0); }
 });

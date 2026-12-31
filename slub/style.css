@@ -108,3 +108,8 @@ dialog::backdrop{background:#0c1330a0}
 .set input[readonly]{background:var(--soft)}
 #toast{position:fixed;z-index:9;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:8px;max-width:90vw;visibility:hidden}
 #toast.on{visibility:visible}
+/* podgląd bez edycji */
+.view .ed,.view :is([data-a=ev-new],[data-a=prop-new],[data-a=pin-new],[data-a=board-new],[data-a=board-del]),.view input[data-done]{display:none}
+.view :is([data-a=ev],[data-a=prop],[data-a=pin]){cursor:default}
+select.st:disabled{opacity:1;appearance:none;color:var(--ink);padding:4px 14px}
+a.gear.lnk{padding:8px 0}

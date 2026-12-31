@@ -62,8 +62,9 @@ Wejdź na stronę → wpisz swój e-mail i hasło → **Załóż konto z hasłem
 
 ## Ślub i wesele (`/slub/`)
 
-Osobna, prywatna strona pod adresem `<adres strony>/slub/`: propozycje, kalendarz, inspiracje z Pinteresta, goście.
-Korzysta z tego samego logowania, ale ma własne tabele (`wesele_*`) – wykonawcy i klienci ich nie widzą.
+Osobna strona pod adresem `<adres strony>/slub/`: propozycje, kalendarz, inspiracje z Pinteresta, goście.
+Korzysta z tego samego logowania, ale ma własne tabele (`wesele_*`) – edytuje je tylko administrator i osoby zaproszone linkiem.
+Pozostali oglądają plan bez logowania (bez listy gości, kontaktów i notatek); podgląd można wyłączyć w Ustawieniach.
 
 1. Uruchom raz `supabase/migrations/002_slub.sql` w Supabase → SQL Editor.
 2. Wejdź na `/slub/`, zaloguj się jako administrator i utwórz plan.

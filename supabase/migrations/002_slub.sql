@@ -1,7 +1,8 @@
 -- =====================================================================
 -- Ślub i wesele (strona /slub/). Osobne tabele "wesele_*" – nie zmienia niczego w projektach mebli.
 -- Uruchom raz: Supabase → SQL Editor → New query → wklej → Run. Można uruchomić ponownie.
--- Dostęp: tylko osoby zaproszone linkiem. Wykonawcy i klienci z aplikacji mebli nic tu nie widzą.
+-- Edycja: tylko administrator i osoby zaproszone linkiem. Oglądanie: każdy (można wyłączyć w Ustawieniach strony),
+-- ale bez listy gości, danych kontaktowych i notatek.
 -- =====================================================================
 begin;
 
@@ -15,6 +16,7 @@ create table if not exists public.wesele (
   ics_token    uuid not null default gen_random_uuid(),
   created_at   timestamptz not null default now()
 );
+alter table public.wesele add column if not exists is_public boolean not null default true;
 create table if not exists public.wesele_osoby (
   wesele_id uuid not null references public.wesele on delete cascade,
   user_id   uuid not null references auth.users on delete cascade,
@@ -79,6 +81,18 @@ begin
   return wesele_moje(w);
 end $$;
 
+create or replace function public.wesele_publiczne(w uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from wesele where id = w and is_public)
+$$;
+create or replace function public.wesele_publiczne_plik(path text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare w uuid;
+begin
+  begin w := split_part(path, '/', 1)::uuid; exception when others then return false; end;
+  return wesele_publiczne(w);
+end $$;
+
 -- nowe wesele zakłada tylko administrator aplikacji
 create or replace function public.wesele_zaloz(p_name text, p_day date) returns uuid
 language plpgsql security definer set search_path = public as $$
@@ -138,15 +152,31 @@ revoke all on public.wesele, public.wesele_osoby from anon, authenticated;
 grant select, update on public.wesele to authenticated;
 grant select, delete on public.wesele_osoby to authenticated;
 
+-- Oglądanie bez logowania: tylko wybrane kolumny, bez kluczy, gości, kontaktów i notatek
+drop policy if exists wesele_publiczny on public.wesele;
+create policy wesele_publiczny on public.wesele for select to anon using (is_public);
+grant select (id, name, day, guests_plan, categories, is_public, created_at) on public.wesele to anon;
+do $$ declare t text; begin
+  foreach t in array array['wesele_propozycje','wesele_terminy','wesele_tablice','wesele_inspiracje'] loop
+    execute format('drop policy if exists wesele_publiczny on public.%I', t);
+    execute format('create policy wesele_publiczny on public.%I for select to anon using (public.wesele_publiczne(wesele_id))', t);
+  end loop;
+end $$;
+grant select (id, wesele_id, category, name, status, place, url, price, per_person, capacity, free_dates, photo, created_at) on public.wesele_propozycje to anon;
+grant select (id, wesele_id, title, day, start, finish, kind, proposal_id, place, done, created_at) on public.wesele_terminy to anon;
+grant select on public.wesele_tablice, public.wesele_inspiracje to anon;
+
 revoke execute on function public.wesele_zaloz(text, date), public.wesele_dolacz(uuid), public.wesele_kalendarz(uuid), public.wesele_moje(uuid), public.wesele_moje_plik(text) from public, anon;
 grant execute on function public.wesele_zaloz(text, date), public.wesele_dolacz(uuid), public.wesele_moje(uuid), public.wesele_moje_plik(text) to authenticated;
 grant usage on schema public to anon;
-grant execute on function public.wesele_kalendarz(uuid) to anon, authenticated;
+grant execute on function public.wesele_kalendarz(uuid), public.wesele_publiczne(uuid), public.wesele_publiczne_plik(text) to anon, authenticated;
 
--- ---------- Zdjęcia (prywatne) ------------------------------------------
+-- ---------- Zdjęcia ------------------------------------------------------
 insert into storage.buckets (id, name, public) values ('wesele', 'wesele', false) on conflict (id) do nothing;
 drop policy if exists wesele_files_read on storage.objects;
 create policy wesele_files_read on storage.objects for select to authenticated using (bucket_id = 'wesele' and public.wesele_moje_plik(name));
+drop policy if exists wesele_files_public on storage.objects;
+create policy wesele_files_public on storage.objects for select to anon using (bucket_id = 'wesele' and public.wesele_publiczne_plik(name));
 drop policy if exists wesele_files_insert on storage.objects;
 create policy wesele_files_insert on storage.objects for insert to authenticated with check (bucket_id = 'wesele' and public.wesele_moje_plik(name));
 drop policy if exists wesele_files_delete on storage.objects;
