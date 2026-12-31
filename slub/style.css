@@ -33,9 +33,9 @@ main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 40px}
 .rib .ev.many i{min-width:20px;height:20px;border-radius:10px}
 .rib .mo{position:absolute;top:32px;font-size:13px;color:var(--mut);border-left:1.5px solid var(--line);padding:4px 0 0 5px;white-space:nowrap}
 /* nawigacja */
-#nav{position:fixed;z-index:5;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+#nav{position:sticky;z-index:5;top:0;background:var(--bg);border-bottom:1px solid var(--line);display:flex;justify-content:center;padding-top:env(safe-area-inset-top)}
 #nav:empty{display:none}
-#nav a{flex:1;max-width:150px;min-height:58px;display:grid;place-items:center;text-decoration:none;color:var(--mut);font-size:13px;border-top:4px solid transparent}
+#nav a{flex:1;max-width:150px;min-height:52px;display:grid;place-items:center;text-decoration:none;color:var(--mut);font-size:13px;border-bottom:4px solid transparent}
 #nav a[aria-current]{color:var(--ink);font-weight:700;border-color:var(--red)}
 /* start */
 .start{display:grid;gap:34px}
