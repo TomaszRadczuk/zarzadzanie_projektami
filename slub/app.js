@@ -41,25 +41,26 @@ const ask = async p => { const { data, error } = await p; if (error) throw error
 
 // ---------- stan ----------
 const D = { w: null, props: [], events: [], guests: [], budget: [], boards: [], pins: [], people: [] };
-const S = { user: null, phase: "load", err: "", info: "", view: "start", cat: "", sort: "", rsvp: "", q: "", month: today().slice(0, 7), day: today(), board: null, pcat: "", ecat: "", admin: false, edit: false };
+const S = { user: null, phase: "load", err: "", info: "", view: "start", cat: "", sort: "", rsvp: "", q: "", month: today().slice(0, 7), day: today(), board: null, pcat: "", ecat: "", admin: false, edit: false, ge: false, gv: "wstepna", who: "" };
 const signed = {};
 const byProp = id => D.props.find(p => p.id === id);
 const evs = () => [...D.events].sort((a, b) => (a.day + (a.start || "")).localeCompare(b.day + (b.start || "")));
-const coming = () => D.guests.filter(g => g.rsvp !== "nie").length;
+const coming = () => { const c = D.guests.filter(g => g.confirmed); return (c.length ? c : D.guests).filter(g => g.rsvp !== "nie").length; };
+const who = id => { const p = D.people.find(x => x.user_id === id); return p ? p.name || p.email.split("@")[0] : id ? "" : "Claude"; };
 const heads = () => D.w.guests_plan || coming();
 const total = p => p.price == null ? null : p.per_person ? p.price * heads() : +p.price;
 
 async function load() {
   // najpierw jako osoba z prawem edycji, a jeśli nią nie jest – podgląd
   let c = sb, w = S.user ? (await ask(sb.from("wesele").select("*").order("created_at").limit(1)))[0] : null;
-  const edit = !!w;
-  if (!w) { c = pub; w = (await ask(pub.from("wesele").select(PUB.wesele).order("created_at").limit(1)))[0]; }
-  if (!w) { D.w = null; S.edit = false; return; }
+  const edit = !!w, g = !edit && S.user ? await ask(sb.rpc("wesele_dla_gosci")) : null; // g: dostęp tylko do listy gości
+  if (!w) { c = pub; w = (await ask(pub.from("wesele").select(PUB.wesele).order("created_at").limit(1)))[0] || g; if (g && w) w = { ...w, ...g }; }
+  if (!w) { D.w = null; S.edit = S.ge = false; return; }
   const keys = Object.keys(TBL).filter(k => edit || PUB[k]);
   // Supabase oddaje najwyżej 1000 wierszy naraz
   const all = async k => { let out = [], n; do { n = await ask(c.from(TBL[k]).select(edit ? "*" : PUB[k]).eq("wesele_id", w.id).order("created_at").order("id").range(out.length, out.length + 999)); out = out.concat(n); } while (n.length === 1000); return out; };
-  const [people, ...r] = await Promise.all([edit ? ask(sb.from("wesele_osoby").select("*").eq("wesele_id", w.id)) : [], ...keys.map(all)]);
-  Object.assign(D, { w, people, guests: [], budget: [] }); keys.forEach((k, i) => D[k] = r[i]); S.edit = edit;
+  const [people, gl, ...r] = await Promise.all([edit || g ? ask(sb.from("wesele_osoby").select("*").eq("wesele_id", w.id)) : [], g ? ask(sb.from(TBL.guests).select("*").eq("wesele_id", w.id).order("created_at").order("id").limit(1000)) : [], ...keys.map(all)]);
+  Object.assign(D, { w, people, guests: gl, budget: [] }); keys.forEach((k, i) => D[k] = r[i]); S.edit = edit; S.ge = edit || !!g;
   const need = [...D.props, ...D.pins].map(x => x.photo).filter(p => p && !signed[p]);
   if (need.length) { const u = await ask(c.storage.from("wesele").createSignedUrls(need, 86400)); u.forEach(x => { if (x.signedUrl) signed[x.path] = x.signedUrl; }); }
 }
@@ -71,9 +72,10 @@ async function boot() {
     await load();
     S.admin = !D.w && !!S.user && !!await ask(sb.rpc("is_admin"));
     S.phase = D.w ? "ok" : "new";
-    if (S.edit) live();
-    if (S.user && D.w && !S.edit && !S.err) S.err = "To konto nie ma prawa edycji, więc widzisz podgląd.";
-    if (joined && !D.boards.length) { history.replaceState(null, "", "#inspiracje"); S.view = "inspiracje"; toast("Masz dostęp do edycji. Możesz od razu połączyć swój Pinterest."); }
+    if (S.ge) live();
+    if (S.user && D.w && !S.ge && !S.err) S.err = "To konto nie ma prawa edycji, więc widzisz podgląd.";
+    if (joined && !S.edit) { history.replaceState(null, "", "#goscie"); S.view = "goscie"; toast("Możesz już dodawać gości"); }
+    else if (joined && !D.boards.length) { history.replaceState(null, "", "#inspiracje"); S.view = "inspiracje"; toast("Masz dostęp do edycji. Możesz od razu połączyć swój Pinterest."); }
     else if (!V[S.view]) { history.replaceState(null, "", "#start"); S.view = "start"; }
   } catch (e) { S.err = msg(e); S.phase = "fail"; }
   render();
@@ -85,7 +87,7 @@ function live() {
   chan = sb.channel("wesele"); for (const t of Object.values(TBL)) chan.on("postgres_changes", { event: "*", schema: "public", table: t }, refresh);
   chan.subscribe();
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden && S.edit) refresh(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.ge) refresh(); });
 
 async function save(k, row, id) {
   const q = id ? sb.from(TBL[k]).update(row).eq("id", id) : sb.from(TBL[k]).insert({ ...row, wesele_id: D.w.id });
@@ -127,8 +129,8 @@ function form(o) { // {title, fields:[[key,label,type,extra]], row, save, del, e
     const list = Array.isArray(x) ? `<datalist id="${id}_l">${x.map(s => `<option value="${esc(s)}">`).join("")}</datalist>` : "";
     return `<label${type === "wide" ? ' class="w"' : ""}>${label}<input id="${id}" type="${type === "wide" ? "text" : type}" value="${esc(type === "time" ? hm(val) : val)}"${type === "number" ? ' min="0" step="any" inputmode="decimal"' : ""}${list ? ` list="${id}_l"` : x ? ` placeholder="${esc(x)}"` : ""}>${list}</label>`;
   };
-  dlg.innerHTML = `<form class="form" novalidate><h2>${esc(o.title)}</h2>${o.fields.map(field).join("")}${o.extra || ""}<p class="err w" id="ferr" role="alert"></p>
-    <div class="foot">${o.del ? `<button class="btn red" type="button" data-a="del">Usuń</button>` : ""}<span class="sp"></span><button class="btn" type="button" data-a="close">Anuluj</button><button class="btn pri" type="submit">${o.cta || "Zapisz"}</button></div></form>`;
+  dlg.innerHTML = `<form class="form" novalidate><h2>${esc(o.title)}</h2>${o.pre || ""}${o.fields.map(field).join("")}${o.extra || ""}<p class="err w" id="ferr" role="alert"></p>
+    <div class="foot">${o.del ? `<button class="btn red" type="button" data-a="del">Usuń</button>` : ""}<span class="sp"></span><button class="btn" type="button" data-a="close">Anuluj</button>${o.next ? `<button class="btn" type="button" data-a="inv-next">Zapisz i dodaj następne</button>` : ""}<button class="btn pri" type="submit">${o.cta || "Zapisz"}</button></div></form>`;
   if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0;
   if (!o.row?.id && matchMedia("(min-width:700px)").matches) dlg.querySelector("input,textarea,select")?.focus();
 }
@@ -196,20 +198,75 @@ function evForm(e, preset = {}) {
     }
   });
 }
-function guestForm(g) {
-  const inv = [...new Set(D.guests.map(x => x.invite).filter(Boolean))], side = [...new Set(D.guests.map(x => x.side).filter(Boolean))], seat = [...new Set(D.guests.map(x => x.seat).filter(Boolean))];
-  if (!g) return form({
-    title: "Dodaj gości", cta: "Dodaj", fields: [["names", "Imiona i nazwiska, każda osoba w osobnej linii", "area", "Anna Kowalska\nJan Kowalski"], ["invite", "Wspólne zaproszenie", "text", inv], ["side", "Od kogo", "text", side.length ? side : "np. rodzina panny młodej"], ["rsvp", "Odpowiedź", "select", RSVP]], row: {},
-    save: async ({ names, ...o }) => {
-      const l = names.split("\n").map(s => s.trim()).filter(Boolean); must(l.length, "Wpisz co najmniej jedną osobę.");
-      const r = await ask(sb.from(TBL.guests).insert(l.map(n => ({ ...o, name: n, wesele_id: D.w.id }))).select()); D.guests.push(...r); toast("Dodano: " + pl(r.length, "osoba", "osoby", "osób"));
+const TYPES = [["d", "Dorosły"], ["c", "Dziecko"], ["t", "Osoba towarzysząca"]], PLUS = "Osoba towarzysząca";
+const typ = g => g.companion ? "t" : g.child ? "c" : "d", kindOf = t => ({ child: t === "c", companion: t === "t" });
+const uniq = k => [...new Set(D.guests.map(x => x[k]).filter(Boolean))];
+const rowHtml = () => `<div class="grow"><input type="text" class="nm" aria-label="Imię i nazwisko" placeholder="Imię i nazwisko" autocomplete="off"><select class="tp" aria-label="Kto">${opts(TYPES, "d")}</select></div>`;
+// jedna karta = jedno zaproszenie; dopisanie do istniejącego: preset.group
+function inviteForm(preset = {}) {
+  const G = preset.group, first = G?.[0], label = G && (first.invite || first.name);
+  form({
+    title: G ? "Dopisz do: " + label : "Kogo zapraszamy razem?", row: { side: preset.side || first?.side || "" }, next: !G,
+    pre: `<div class="w" id="rows">${rowHtml()}${G ? "" : rowHtml()}</div><p class="w"><button class="lnk" type="button" data-a="row-add">Dodaj kolejną osobę</button><br><span class="mut sm">Jedna karta to jedno zaproszenie. Puste wiersze pomijamy, a osoba towarzysząca może nie mieć nazwiska.</span></p>`,
+    fields: [["side", "Od kogo", "text", uniq("side").length ? uniq("side") : "np. rodzina panny młodej"], ...(G ? [] : [["invite", "Nazwa zaproszenia (opcjonalnie)", "text", "np. Nowakowie"]])],
+    save: async o => {
+      const l = [...document.querySelectorAll("#rows .grow")].map(e => ({ name: e.querySelector(".nm").value.trim(), t: e.querySelector(".tp").value })).filter(x => x.name || x.t === "t").map(x => ({ name: x.name || PLUS, ...kindOf(x.t) }));
+      must(l.length, "Wpisz co najmniej jedną osobę."); must(G || l.some(x => !x.companion), "Wpisz też osobę, której dotyczy zaproszenie.");
+      let inv = G ? label : o.invite;
+      if (!inv && l.length > 1) inv = l.filter(x => !x.companion).map(x => x.name).join(", ");
+      if (!G && inv) { const b = inv; for (let n = 2; D.guests.some(g => g.invite === inv); n++) inv = b + " (" + n + ")"; }
+      if (G && !first.invite) await save("guests", { invite: inv }, first.id);
+      const r = await ask(sb.from(TBL.guests).insert(l.map(x => ({ ...x, side: o.side, invite: inv || "", confirmed: !!first?.confirmed, wesele_id: D.w.id }))).select()); D.guests.push(...r);
+      if (S.gv !== "wstepna" && !first?.confirmed) S.gv = "wstepna"; toast("Dodano: " + pl(r.length, "osoba", "osoby", "osób")); return o;
     }
   });
+}
+function pasteForm() {
   form({
-    title: g.name, row: g, del: ["guests", g.id],
-    fields: [["name", "Imię i nazwisko", "wide"], ["rsvp", "Odpowiedź", "select", RSVP], ["invite", "Wspólne zaproszenie", "text", inv], ["side", "Od kogo", "text", side], ["seat", "Stół", "text", seat], ["child", "Dziecko", "check"], ["lodging", "Potrzebuje noclegu", "check"], ["transport", "Potrzebuje transportu", "check"], ["diet", "Dieta, alergie", "wide"], ["contact", "Telefon lub e-mail", "wide"], ["notes", "Notatki", "area"]],
-    save: async o => { must(o.name, "Wpisz imię i nazwisko."); await save("guests", o, g.id); toast("Zapisane"); }
+    title: "Wklej listę", cta: "Dodaj", row: {}, fields: [["names", "Każda osoba w osobnej linii", "area", "Anna Kowalska\nJan Kowalski"], ["side", "Od kogo", "text", uniq("side").length ? uniq("side") : "np. rodzina panny młodej"], ["invite", "Wspólne zaproszenie", "text", uniq("invite")]],
+    extra: `<p class="w mut sm">Bez wspólnego zaproszenia każda osoba dostanie własne.</p>`,
+    save: async ({ names, ...o }) => {
+      const l = names.split("\n").map(s => s.trim()).filter(Boolean); must(l.length, "Wpisz co najmniej jedną osobę.");
+      const r = await ask(sb.from(TBL.guests).insert(l.map(n => ({ ...o, name: n, wesele_id: D.w.id }))).select()); D.guests.push(...r); S.gv = "wstepna"; toast("Dodano: " + pl(r.length, "osoba", "osoby", "osób"));
+    }
   });
+}
+function guestForm(g) {
+  if (g.confirmed && !S.edit) return toast("Ten gość jest już zatwierdzony. Zmieni go osoba z pełną edycją.");
+  form({
+    title: g.name, row: { ...g, tp: typ(g) }, del: ["guests", g.id],
+    fields: [["name", "Imię i nazwisko", "wide"], ["tp", "Kto", "select", TYPES], ...(S.edit ? [["confirmed", "Zatwierdzony gość", "check"]] : []), ["invite", "Wspólne zaproszenie", "text", uniq("invite")], ["side", "Od kogo", "text", uniq("side")], ["rsvp", "Odpowiedź", "select", RSVP], ["seat", "Stół", "text", uniq("seat")], ["lodging", "Potrzebuje noclegu", "check"], ["transport", "Potrzebuje transportu", "check"], ["diet", "Dieta, alergie", "wide"], ["contact", "Telefon lub e-mail", "wide"], ["notes", "Notatki", "area"]],
+    save: async ({ tp, ...o }) => { if (!o.name && tp === "t") o.name = PLUS; must(o.name, "Wpisz imię i nazwisko."); await save("guests", { ...o, ...kindOf(tp) }, g.id); toast("Zapisane"); }
+  });
+}
+// ---------- zaproszenia ----------
+const groupsOf = l => { const m = new Map(); for (const g of l) { const k = g.invite || g.id; m.set(k, [...(m.get(k) || []), g]); } return [...m.values()].sort((a, b) => (a[0].invite || a[0].name).localeCompare(b[0].invite || b[0].name, "pl")); };
+const autoText = gs => {
+  const n = gs.filter(g => !(g.companion && g.name === PLUS)), order = [...n.filter(g => !g.child), ...n.filter(g => g.child)].map(g => g.name), extra = gs.length - n.length;
+  return (order.length > 1 ? order.slice(0, -1).join(", ") + " i " + order.at(-1) : order[0] || "") + (extra ? " z osobą towarzyszącą" : "");
+};
+const invites = () => groupsOf(D.guests.filter(g => g.confirmed && g.rsvp !== "nie")).map(gs => { const own = gs.map(g => g.invite_text).find(Boolean); return { gs, text: own || autoText(gs), own: !!own, kids: gs.filter(g => g.child).length }; });
+function textForm(gs) {
+  const cur = gs.map(g => g.invite_text).find(Boolean) || autoText(gs);
+  form({
+    title: "Tekst na zaproszeniu", row: { t: cur }, fields: [["t", "Tak ma być wydrukowane", "area"]], extra: `<p class="w mut">Zaproszeni: ${esc(gs.map(g => g.name).join(", "))}. Popraw odmianę, jeśli na zaproszeniu będzie „zapraszają Annę i Jana Nowaków”. Puste pole przywraca tekst automatyczny.</p>`,
+    save: async o => { const r = await ask(sb.from(TBL.guests).update({ invite_text: o.t.replace(/\s*\n\s*/g, " ") }).in("id", gs.map(g => g.id)).select()); for (const x of r) D.guests[D.guests.findIndex(g => g.id === x.id)] = x; toast("Zapisane"); }
+  });
+}
+async function xlsx() {
+  const { zipSync, strToU8 } = await import("./lib/fflate.js"), x = v => esc(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, ""), I = invites();
+  const col = i => String.fromCharCode(65 + i), cell = (v, r, i, st) => typeof v === "number" ? `<c r="${col(i)}${r}" s="${st}"><v>${v}</v></c>` : `<c r="${col(i)}${r}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+  const rows = [["Nr", "Tekst na zaproszeniu", "Liczba osób", "W tym dzieci"], ...I.map((v, i) => [i + 1, v.text, v.gs.length, v.kids])];
+  const h = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', m = "http://schemas.openxmlformats.org/", o = m + "officeDocument/2006/relationships", ss = m + "spreadsheetml/2006/main";
+  const f = {
+    "[Content_Types].xml": `${h}<Types xmlns="${m}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    "_rels/.rels": `${h}<Relationships xmlns="${m}package/2006/relationships"><Relationship Id="rId1" Type="${o}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml": `${h}<workbook xmlns="${ss}" xmlns:r="${o}"><sheets><sheet name="Zaproszenia" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `${h}<Relationships xmlns="${m}package/2006/relationships"><Relationship Id="rId1" Type="${o}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${o}/styles" Target="styles.xml"/></Relationships>`,
+    "xl/styles.xml": `${h}<styleSheet xmlns="${ss}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    "xl/worksheets/sheet1.xml": `${h}<worksheet xmlns="${ss}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="6" customWidth="1"/><col min="2" max="2" width="70" customWidth="1"/><col min="3" max="4" width="14" customWidth="1"/></cols><sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.map((v, j) => cell(v, i + 1, j, i ? 0 : 1)).join("")}</row>`).join("")}</sheetData></worksheet>`
+  };
+  dl(new Blob([zipSync(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, strToU8(v)])))], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "zaproszenia.xlsx");
 }
 
 // ---------- budżet ----------
@@ -311,7 +368,7 @@ function line() { // cienka oś czasu: dziś – ślub
 }
 function head() {
   const w = D.w.day, date = w ? dt(w).toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit", year: "numeric" }) : S.edit ? `<button class="hl" type="button" data-a="go-set">Ustaw datę ślubu</button>` : "Data jeszcze nieustalona";
-  return `<div class="hb"><h1>${esc(D.w.name)}</h1><p>${date}</p><a class="hl" href="#${S.edit ? "ustawienia" : "edycja"}">${S.edit ? "Ustawienia" : "Edytuj"}</a></div>${["start", "kalendarz"].includes(S.view) ? line() : ""}`;
+  return `<div class="hb"><h1>${esc(D.w.name)}</h1><p>${date}</p>${S.ge && !S.edit ? `<button class="hl" type="button" data-a="logout">Wyloguj</button>` : `<a class="hl" href="#${S.edit ? "ustawienia" : "edycja"}">${S.edit ? "Ustawienia" : "Edytuj"}</a>`}</div>${["start", "kalendarz"].includes(S.view) ? line() : ""}`;
 }
 const V = {
   start() {
@@ -321,7 +378,7 @@ const V = {
     <section><h2>Co już wybrane</h2><ul class="list">${D.w.categories.map(c => {
       const l = D.props.filter(p => p.category === c && p.status !== "odpada"), ch = l.filter(p => p.status === "wybrane");
       return `<li><button class="main" type="button" data-a="cat" data-c="${esc(c)}"><b>${esc(c)}</b><small>${ch.length ? esc(ch.map(p => p.name).join(", ")) : l.length ? pl(l.length, "propozycja", "propozycje", "propozycji") : "brak propozycji"}</small></button>${ch.length ? `<span class="sm" style="background:var(--leaf);padding:3px 10px;border-radius:12px">Wybrane</span>` : ""}</li>`;
-    }).join("")}${S.edit ? `<li><button class="main" type="button" data-a="guests"><b>Goście</b><small>${D.guests.length ? `${yes} z ${D.guests.length} potwierdziło` : "lista jest pusta"}</small></button></li>` : ""}</ul></section></div>`;
+    }).join("")}${S.ge ? `<li><button class="main" type="button" data-a="guests"><b>Goście</b><small>${D.guests.length ? `${D.guests.filter(g => g.confirmed).length} zatwierdzonych, ${D.guests.filter(g => !g.confirmed).length} na wstępnej liście${yes ? `, ${yes} potwierdziło` : ""}` : "lista jest pusta"}</small></button></li>` : ""}</ul></section></div>`;
   },
   propozycje() {
     const cats = [...new Set([...D.w.categories, ...D.props.map(p => p.category)])], t = today();
@@ -370,14 +427,28 @@ const V = {
         : `${used.length > 1 ? `<div class="chips"><button type="button" data-a="pcat" data-c="" aria-pressed="${!S.pcat}">Wszystkie</button>${used.map(c => `<button type="button" data-a="pcat" data-c="${esc(c)}" aria-pressed="${S.pcat === c}">${esc(c)}</button>`).join("")}</div>` : ""}${l.length ? `<div class="pins">${l.map(card).join("")}</div>` : `<div class="empty">${S.edit ? `<p>Tu trafią Wasze własne zdjęcia i pojedyncze piny. Każdy możesz przypisać do propozycji.</p><button class="btn pri" type="button" data-a="pin-new">Dodaj inspirację</button>` : `<p>Nie ma tu jeszcze zdjęć.</p>`}</div>`}`}`;
   },
   goscie() {
-    const G = D.guests, n = r => G.filter(g => g.rsvp === r).length, live = G.filter(g => g.rsvp !== "nie"), q = S.q.toLowerCase();
-    const l = G.filter(g => (!S.rsvp || g.rsvp === S.rsvp) && (!q || [g.name, g.invite, g.side, g.seat, g.diet].join(" ").toLowerCase().includes(q)));
-    const groups = new Map(); for (const g of l) { const k = g.invite || "\uffff"; groups.set(k, [...(groups.get(k) || []), g]); }
-    return `<div class="head"><h2>Goście</h2><div class="row">${G.length ? `<button class="btn" type="button" data-a="csv">Pobierz listę</button>` : ""}<button class="btn pri" type="button" data-a="guest-new">Dodaj gości</button></div></div>
-    ${G.length ? `<div class="sum"><span><b>${G.length}</b>na liście${D.w.guests_plan ? ` z ${D.w.guests_plan}` : ""}</span><span><b>${n("tak")}</b>będzie</span><span><b>${n("nie")}</b>nie będzie</span><span>${num(live.filter(g => g.child).length, "dziecko", "dzieci", "dzieci")}</span><span>${num(live.filter(g => g.lodging).length, "nocleg", "noclegi", "noclegów")}</span><span>${num(live.filter(g => g.diet).length, "dieta", "diety", "diet")}</span></div>
-    <input class="search" id="q" type="search" placeholder="Szukaj gościa" aria-label="Szukaj gościa" value="${esc(S.q)}" style="margin-bottom:12px"><div class="chips"><button type="button" data-a="rsvp" data-c="" aria-pressed="${!S.rsvp}">Wszyscy</button>${RSVP.map(([k, t]) => `<button type="button" data-a="rsvp" data-c="${k}" aria-pressed="${S.rsvp === k}">${t} ${n(k)}</button>`).join("")}</div>
-    ${[...groups].sort((a, b) => a[0].localeCompare(b[0], "pl")).map(([k, gs]) => `<section class="inv"><h3>${k === "\uffff" ? "Bez wspólnego zaproszenia" : esc(k)}</h3><ul class="list">${gs.map(g => `<li><button class="main" type="button" data-a="guest" data-id="${g.id}"><b>${esc(g.name)}</b><small>${[g.child && "dziecko", g.side, g.seat && "stół " + g.seat, g.diet, g.lodging && "nocleg", g.transport && "transport"].filter(Boolean).map(esc).join(", ")}</small></button><select class="st ${g.rsvp}" data-rsvp="${g.id}" aria-label="Odpowiedź: ${esc(g.name)}">${opts(RSVP, g.rsvp)}</select></li>`).join("")}</ul></section>`).join("") || `<p class="mut">Nikt nie pasuje do tego wyszukiwania.</p>`}`
-        : `<div class="empty"><p>Wklej od razu kilka osób, każdą w osobnej linii. Potem zaznaczysz odpowiedzi, diety, noclegi i stoły.</p><button class="btn pri" type="button" data-a="guest-new">Dodaj gości</button></div>`}`;
+    if (S.gv === "zaproszenia" && !S.edit) S.gv = "wstepna";
+    const pre = D.guests.filter(g => !g.confirmed), ok = D.guests.filter(g => g.confirmed), I = invites(), q = S.q.toLowerCase();
+    const base = S.gv === "zatwierdzeni" ? ok : pre, adders = [...new Set(pre.map(g => g.added_by))];
+    if (S.who && !adders.includes(S.who === "-" ? null : S.who)) S.who = "";
+    const l = base.filter(g => (S.gv !== "zatwierdzeni" || !S.rsvp || g.rsvp === S.rsvp) && (S.gv !== "wstepna" || !S.who || g.added_by === (S.who === "-" ? null : S.who)) && (!q || [g.name, g.invite, g.side, g.seat, g.diet].join(" ").toLowerCase().includes(q)));
+    const norm = g => g.name.toLowerCase().replace(/\s+/g, " ").trim(), seen = {}; for (const g of D.guests) if (!g.companion) seen[norm(g)] = (seen[norm(g)] || 0) + 1;
+    const li = (g, solo) => `<li><button class="main" type="button" data-a="guest" data-id="${g.id}"><b>${esc(g.name)}</b><small>${!g.companion && seen[norm(g)] > 1 ? '<span class="late">jest na liście dwa razy</span> ' : ""}${[g.companion && g.name !== PLUS && "osoba towarzysząca", g.child && "dziecko", g.side, solo && !g.confirmed && who(g.added_by) && "dodane: " + who(g.added_by), g.seat && "stół " + g.seat, g.diet, g.lodging && "nocleg", g.transport && "transport"].filter(Boolean).map(esc).join(", ")}</small></button>${g.confirmed ? `<select class="st ${g.rsvp}" data-rsvp="${g.id}" aria-label="Odpowiedź: ${esc(g.name)}"${S.edit ? "" : " disabled"}>${opts(RSVP, g.rsvp)}</select>` : solo ? acts([g]) : ""}</li>`;
+    const acts = gs => `<span class="acts"><button class="lnk" type="button" data-a="grp-add" data-id="${gs[0].id}" aria-label="Dopisz osobę do: ${esc(gs[0].invite || gs[0].name)}">Dopisz osobę</button>${S.edit && !gs[0].confirmed ? `<button class="lock" type="button" data-a="grp-ok" data-id="${gs[0].id}">Zatwierdź</button>` : ""}</span>`;
+    const sec = gs => gs.length === 1 ? `<ul class="list solo">${li(gs[0], true)}</ul>` : `<section class="inv"><div class="ih"><div><h3>${esc(gs[0].invite)}</h3><small class="mut">${pl(gs.length, "osoba", "osoby", "osób")}${!gs[0].confirmed && who(gs[0].added_by) ? ", dodane: " + esc(who(gs[0].added_by)) : ""}</small></div>${S.edit || !gs[0].confirmed ? acts(gs) : ""}</div><ul class="list">${gs.map(g => li(g)).join("")}</ul></section>`;
+    const tab = (k, t, n) => `<button type="button" data-a="gv" data-c="${k}" aria-pressed="${S.gv === k}">${t} ${n}</button>`, chips = (a, cur, list) => `<div class="chips">${list.map(([k, t]) => `<button type="button" data-a="${a}" data-c="${esc(k)}" aria-pressed="${cur === k}">${esc(t)}</button>`).join("")}</div>`;
+    const live = base.filter(g => g.rsvp !== "nie"), c = f => live.filter(f).length;
+    const sum = `<div class="sum"><span>${num(c(g => !g.child), "dorosły", "dorosłych", "dorosłych")}</span><span>${num(c(g => g.child), "dziecko", "dzieci", "dzieci")}</span><span>w tym ${num(c(g => g.companion), "osoba towarzysząca", "osoby towarzyszące", "osób towarzyszących")}</span>${S.gv === "zatwierdzeni" ? `<span>${num(c(g => g.lodging), "nocleg", "noclegi", "noclegów")}</span><span>${num(c(g => g.diet), "dieta", "diety", "diet")}</span>` : ""}</div>`;
+    let body;
+    if (S.gv === "zaproszenia") {
+      const auto = I.filter(v => !v.own).length;
+      body = I.length ? `<div class="sum"><span>${num(I.length, "zaproszenie", "zaproszenia", "zaproszeń")}</span><span>${num(I.reduce((a, v) => a + v.gs.length, 0), "osoba", "osoby", "osób")}</span></div><p style="max-width:62ch">Sprawdź teksty, potem pobierz plik i wyślij go producentowi. Są w nim tylko teksty i liczba osób, bez diet i kontaktów.${auto ? ` <b>${pl(auto, "tekst jest jeszcze automatyczny", "teksty są jeszcze automatyczne", "tekstów jest jeszcze automatycznych")}.</b>` : ""}</p><div class="row" style="margin:12px 0 18px"><button class="btn pri" type="button" data-a="xlsx">Pobierz plik Excel</button><button class="btn" type="button" data-a="inv-copy">Skopiuj jako tekst</button></div>
+      <ul class="list">${I.map((v, i) => `<li><button class="main" type="button" data-a="inv-text" data-id="${v.gs[0].id}"><b>${i + 1}. ${esc(v.text)}</b><small>${pl(v.gs.length, "osoba", "osoby", "osób")}${v.kids ? `, w tym ${pl(v.kids, "dziecko", "dzieci", "dzieci")}` : ""}${v.own ? "" : ", tekst automatyczny"}</small></button></li>`).join("")}</ul>` : `<div class="empty"><p>Zaproszenia powstają z zatwierdzonych gości. Zatwierdź kogoś na wstępnej liście, a pojawi się tutaj.</p></div>`;
+    } else if (!base.length) body = `<div class="empty"><p>${S.gv === "zatwierdzeni" ? "Nikt nie jest jeszcze zatwierdzony. Zatwierdzaj gości na wstępnej liście." : D.guests.length ? "Wstępna lista jest pusta, wszyscy są zatwierdzeni." : "Dodawajcie tu wszystkich, których bierzecie pod uwagę. Potem zatwierdzicie tych, których na pewno zapraszacie."}</p>${S.gv === "wstepna" ? `<button class="btn pri" type="button" data-a="guest-new">Dodaj gości</button>` : ""}</div>`;
+    else body = `${sum}${S.gv === "wstepna" && adders.length > 1 ? chips("who", S.who, [["", "Wszyscy"], ...adders.map(a => [a || "-", "Dodane: " + (who(a) || "?")])]) : ""}${S.gv === "zatwierdzeni" ? chips("rsvp", S.rsvp, [["", "Wszyscy"], ...RSVP.map(([k, t]) => [k, t + " " + ok.filter(g => g.rsvp === k).length])]) : ""}<input class="search" id="q" type="search" placeholder="Szukaj gościa" aria-label="Szukaj gościa" value="${esc(S.q)}">
+      ${groupsOf(l).map(sec).join("") || `<p class="mut" style="margin-top:16px">Nikt nie pasuje do tego wyszukiwania.</p>`}<div class="row" style="margin-top:24px">${S.edit && S.gv === "wstepna" && !q && !S.who ? `<button class="btn" type="button" data-a="ok-all">Zatwierdź wszystkich (${pre.length})</button>` : ""}<button class="btn" type="button" data-a="csv">Pobierz całą listę</button></div>`;
+    return `<div class="head"><h2>Goście</h2><div class="row"><button class="btn" type="button" data-a="guest-paste">Wklej listę</button><button class="btn pri" type="button" data-a="guest-new">Dodaj gości</button></div></div>
+    <div class="chips tabs">${tab("wstepna", "Wstępna", pre.length)}${tab("zatwierdzeni", "Zatwierdzeni", ok.length)}${S.edit ? tab("zaproszenia", "Zaproszenia", I.length) : ""}</div>${body}`;
   },
   budzet() {
     const B = D.budget, sum = (l, f = cost) => l.reduce((a, b) => a + (f(b) || 0), 0), plan = sum(B), sure = sum(B.filter(b => b.locked)), paid = sum(B, b => +b.paid), lim = D.w.budget == null ? null : +D.w.budget, left = lim == null ? null : lim - plan, empty = B.filter(b => b.amount == null).length;
@@ -398,8 +469,9 @@ const V = {
   ustawienia() {
     const base = location.origin + location.pathname.replace(/index\.html$/, ""), ics = base + "kalendarz.ics?k=" + D.w.ics_token, me = S.user.id;
     return `<div class="set"><section><h2>Ślub</h2><p>${D.w.guests_plan ? `Planujecie ${pl(D.w.guests_plan, "gościa", "gości", "gości")}. ` : ""}Zbiory: ${D.w.categories.map(esc).join(", ")}.</p><button class="btn" type="button" data-a="set">Zmień nazwę, datę, liczbę gości i zbiory</button></section>
-    <section><h2>Kto może edytować</h2><ul class="list" style="width:100%">${D.people.map(p => `<li><span class="main">${esc(p.email)}</span>${p.user_id === me ? `<span class="mut sm">to Ty</span>` : `<button class="lnk" type="button" data-a="kick" data-id="${p.user_id}">Usuń dostęp</button>`}</li>`).join("")}</ul>
-    <p>Wyślij ten link osobie, z którą planujesz. Po założeniu konta będzie mogła zmieniać wszystko. ${D.w.is_public ? "Pozostali mogą tylko oglądać, bez listy gości, budżetu, kontaktów i notatek." : "Nikt inny nie widzi planu."}</p><input readonly id="inv" aria-label="Link zaproszenia" value="${esc(base + "#dolacz=" + D.w.invite_token)}"><div class="row"><button class="btn pri" type="button" data-a="copy" data-t="inv">Skopiuj link zaproszenia</button><button class="lnk" type="button" data-a="new-token" data-k="invite_token">Unieważnij i utwórz nowy</button></div></section>
+    <section><h2>Kto może edytować</h2><ul class="list" style="width:100%">${D.people.map(p => `<li><button class="main" type="button" data-a="person" data-id="${p.user_id}"><b>${esc(p.name || p.email.split("@")[0])}</b><small>${esc(p.email)}, ${p.role === "goscie" ? "tylko goście" : "pełna edycja"}</small></button>${p.user_id === me ? `<span class="mut sm">to Ty</span>` : `<button class="lnk" type="button" data-a="kick" data-id="${p.user_id}">Usuń dostęp</button>`}</li>`).join("")}</ul>
+    <p>Wyślij ten link osobie, z którą planujesz. Po założeniu konta będzie mogła zmieniać wszystko. ${D.w.is_public ? "Pozostali mogą tylko oglądać, bez listy gości, budżetu, kontaktów i notatek." : "Nikt inny nie widzi planu."}</p><input readonly id="inv" aria-label="Link zaproszenia" value="${esc(base + "#dolacz=" + D.w.invite_token)}"><div class="row"><button class="btn pri" type="button" data-a="copy" data-t="inv">Skopiuj link zaproszenia</button><button class="lnk" type="button" data-a="new-token" data-k="invite_token">Unieważnij i utwórz nowy</button></div>
+    <h3 style="margin-top:14px">Link tylko do gości</h3><p>Dla rodziców i innych osób, które mają dopisywać gości. Nie zobaczą budżetu ani notatek i nie zatwierdzą gości.</p><input readonly id="ginv" aria-label="Link tylko do gości" value="${esc(base + "#dolacz=" + D.w.guest_token)}"><div class="row"><button class="btn" type="button" data-a="copy" data-t="ginv">Skopiuj link do gości</button><button class="lnk" type="button" data-a="new-token" data-k="guest_token">Unieważnij i utwórz nowy</button></div></section>
     <section><h2>Kalendarz w telefonie</h2><p>Terminy ze strony mogą się same pokazywać w kalendarzu telefonu. Na iPhonie dotknij „Dodaj do iPhone’a”. W Kalendarzu Google otwórz na komputerze „Inne kalendarze”, „Z adresu URL” i wklej skopiowany adres.</p><input readonly id="ics" aria-label="Adres kalendarza" value="${esc(ics)}"><div class="row"><a class="btn" href="${esc(ics.replace(/^https?:/, "webcal:"))}">Dodaj do iPhone’a</a><button class="btn" type="button" data-a="copy" data-t="ics">Skopiuj adres kalendarza</button><button class="lnk" type="button" data-a="new-token" data-k="ics_token">Unieważnij i utwórz nowy</button></div><p class="mut sm">Kto ma ten adres, widzi terminy, więc nie publikuj go. Zmiany w Kalendarzu Google mogą pojawiać się z opóźnieniem do doby.</p></section>
     <section><h2>Claude</h2><p>Własny Claude może czytać i uzupełniać ten plan, np. wpisać listę gości z pliku. W Claude dodaj własne złącze (custom connector) i wklej ten adres. Niczego nie usunie, usuwa się tylko tutaj.</p><input readonly id="mcp" aria-label="Adres złącza dla Claude" value="${esc(base + "claude/" + D.w.claude_token)}"><div class="row"><button class="btn" type="button" data-a="copy" data-t="mcp">Skopiuj adres złącza</button><button class="lnk" type="button" data-a="new-token" data-k="claude_token">Unieważnij i utwórz nowy</button></div><p class="mut sm">Kto ma ten adres, widzi też listę gości i może ją zmieniać. Nie przekazuj go nikomu poza Wami.</p></section>
     <section><button class="btn" type="button" data-a="logout">Wyloguj</button></section></div>`;
@@ -427,9 +499,9 @@ function render() {
     return;
   }
   document.title = D.w.name; document.body.classList.toggle("view", !S.edit);
-  if (!S.edit && PRIV.includes(S.view)) S.view = "start";
+  if (!S.edit && PRIV.includes(S.view) && !(S.ge && S.view === "goscie")) S.view = "start";
   topEl.innerHTML = head();
-  nav.innerHTML = VIEWS.filter(v => S.edit || !PRIV.includes(v[0])).map(([k, n]) => `<a href="#${k}"${S.view === k ? ' aria-current="page"' : ""}>${n}</a>`).join("");
+  nav.innerHTML = VIEWS.filter(v => S.edit || !PRIV.includes(v[0]) || (S.ge && v[0] === "goscie")).map(([k, n]) => `<a href="#${k}"${S.view === k ? ' aria-current="page"' : ""}>${n}</a>`).join("");
   app.innerHTML = (S.err ? Err() : "") + V[S.view]();
   if (S.view === "inspiracje") {
     const b = D.boards.find(x => x.id === S.board); if (b) mountBoard(b);
@@ -450,17 +522,21 @@ function route() {
 
 // ---------- zdarzenia ----------
 const go = v => { if (location.hash === "#" + v) route(); else location.hash = v; };
+const dl = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); };
 function csv() {
   const c = v => { v = String(v ?? ""); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }, y = v => v ? "tak" : "";
-  const L = [["Imię i nazwisko", "Zaproszenie", "Od kogo", "Odpowiedź", "Dziecko", "Stół", "Dieta", "Nocleg", "Transport", "Kontakt", "Notatki"], ...D.guests.map(g => [g.name, g.invite, g.side, name(RSVP, g.rsvp), y(g.child), g.seat, g.diet, y(g.lodging), y(g.transport), g.contact, g.notes])];
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + L.map(r => r.map(c).join(";")).join("\r\n")], { type: "text/csv" })); a.download = "goscie.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5e3);
+  const L = [["Imię i nazwisko", "Zaproszenie", "Od kogo", "Zatwierdzony", "Odpowiedź", "Kto", "Dodane przez", "Stół", "Dieta", "Nocleg", "Transport", "Kontakt", "Notatki"], ...D.guests.map(g => [g.name, g.invite, g.side, y(g.confirmed), name(RSVP, g.rsvp), name(TYPES, typ(g)), who(g.added_by), g.seat, g.diet, y(g.lodging), y(g.transport), g.contact, g.notes])];
+  dl(new Blob(["\ufeff" + L.map(r => r.map(c).join(";")).join("\r\n")], { type: "text/csv" }), "goscie.csv");
 }
-const EDIT = new Set(["ev-new", "ev", "ev-for", "prop", "prop-new", "guest", "guest-new", "pin", "pin-new", "board-new", "board-del", "set", "go-set", "del", "kick", "new-token", "csv", "bud", "bud-new", "bud-start", "limit", "lock", "unlock"]);
+const EDIT = new Set(["ev-new", "ev", "ev-for", "prop", "prop-new", "guest", "guest-new", "pin", "pin-new", "board-new", "board-del", "set", "go-set", "del", "kick", "new-token", "csv", "bud", "bud-new", "bud-start", "limit", "lock", "unlock", "guest-paste", "grp-add", "grp-ok", "ok-all", "xlsx", "inv-copy", "inv-text", "person"]);
+const grp = g => g.invite ? D.guests.filter(x => x.invite === g.invite && x.confirmed === g.confirmed) : [g];
+async function confirmAll(l) { const r = await ask(sb.from(TBL.guests).update({ confirmed: true }).in("id", l.map(g => g.id)).select()); for (const x of r) D.guests[D.guests.findIndex(g => g.id === x.id)] = x; render(); toast("Zatwierdzono: " + pl(r.length, "osoba", "osoby", "osób")); }
+const GUEST = new Set(["guest", "guest-new", "guest-paste", "grp-add", "csv", "row-add", "inv-next", "del"]); // dozwolone też z dostępem „tylko goście”
 const twice = (b, t) => { if (b.dataset.sure) return true; b.dataset.sure = 1; const o = b.textContent; b.textContent = t; setTimeout(() => { delete b.dataset.sure; b.textContent = o; }, 4000); };
 const A = {
   close: () => dlg.close(), "ev-new": () => evForm(null, S.view === "kalendarz" ? { day: S.day } : { day: today() }), ev: b => evForm(D.events.find(e => e.id === b.dataset.id)),
   "ev-for": () => submit(p => evForm(null, { proposal_id: p.id, day: today() })),
-  prop: b => propForm(byProp(b.dataset.id)), "prop-new": () => propForm(), guest: b => guestForm(D.guests.find(g => g.id === b.dataset.id)), "guest-new": () => guestForm(),
+  prop: b => propForm(byProp(b.dataset.id)), "prop-new": () => propForm(), guest: b => guestForm(D.guests.find(g => g.id === b.dataset.id)), "guest-new": () => inviteForm(), "guest-paste": pasteForm, "grp-add": b => { const g = D.guests.find(x => x.id === b.dataset.id); inviteForm({ group: grp(g) }); },
   pin: b => pinForm(D.pins.find(p => p.id === b.dataset.id)), "pin-new": () => pinForm(), "board-new": boardForm, set: setForm, csv,
   cat: b => { S.cat = b.dataset.c; S.view === "propozycje" ? render() : go("propozycje"); }, sort: () => { S.sort = !S.sort; render(); }, guests: () => go("goscie"), "go-set": setForm,
   ecat: b => { S.ecat = b.dataset.c; render(); }, rsvp: b => { S.rsvp = b.dataset.c; render(); }, pcat: b => { S.pcat = b.dataset.c; render(); }, board: b => { S.board = b.dataset.id; render(); },
@@ -469,12 +545,20 @@ const A = {
   mon: b => { const [y, m] = S.month.split("-").map(Number), d = new Date(y, m - 1 + +b.dataset.n, 1); S.month = ymd(d).slice(0, 7); render(); },
   del: async b => { if (!twice(b, "Na pewno usunąć?")) return; const [k, id] = F.del; await remove(k, id); dlg.close(); render(); toast("Usunięte"); },
   "board-del": async b => { if (!twice(b, "Na pewno odłączyć?")) return; await remove("boards", b.dataset.id); S.board = ""; render(); },
-  kick: async b => { if (!twice(b, "Na pewno?")) return; await ask(sb.from("wesele_osoby").delete().eq("wesele_id", D.w.id).eq("user_id", b.dataset.id)); D.people = D.people.filter(p => p.user_id !== b.dataset.id); D.w = await ask(sb.from("wesele").update({ invite_token: crypto.randomUUID(), ics_token: crypto.randomUUID(), claude_token: crypto.randomUUID() }).eq("id", D.w.id).select().single()); render(); toast("Dostęp usunięty, linki zmienione"); },
+  kick: async b => { if (!twice(b, "Na pewno?")) return; await ask(sb.from("wesele_osoby").delete().eq("wesele_id", D.w.id).eq("user_id", b.dataset.id)); const keys = D.people.find(p => p.user_id === b.dataset.id)?.role === "goscie" ? ["guest_token"] : ["invite_token", "guest_token", "ics_token", "claude_token"]; D.w = await ask(sb.from("wesele").update(Object.fromEntries(keys.map(k => [k, crypto.randomUUID()]))).eq("id", D.w.id).select().single()); D.people = D.people.filter(p => p.user_id !== b.dataset.id); render(); toast("Dostęp usunięty, linki zmienione"); },
   "new-token": async b => { if (!twice(b, "Stary przestanie działać. Potwierdź")) return; D.w = await ask(sb.from("wesele").update({ [b.dataset.k]: crypto.randomUUID() }).eq("id", D.w.id).select().single()); render(); toast("Gotowe, wyślij nowy link"); },
   copy: async b => { const i = $("#" + b.dataset.t); try { await navigator.clipboard.writeText(i.value); toast("Skopiowane"); } catch { i.focus(); i.select(); toast("Zaznaczone, skopiuj ręcznie"); } },
   bud: b => budgetForm(D.budget.find(x => x.id === b.dataset.id)), "bud-new": () => budgetForm(), limit: limitForm, lock: b => lock(D.budget.find(x => x.id === b.dataset.id)),
   unlock: async b => { if (!twice(b, "Odblokować?")) return; await save("budget", { locked: false }, b.dataset.id); render(); toast("Odblokowane, możesz zmieniać"); },
   "bud-start": async b => { b.disabled = true; try { D.budget.push(...await ask(sb.from(TBL.budget).insert(START.map(([name, category]) => ({ name, category: D.w.categories.includes(category) ? category : "", wesele_id: D.w.id }))).select())); } finally { b.disabled = false; } render(); },
+  gv: b => { S.gv = b.dataset.c; S.q = ""; render(); }, who: b => { S.who = b.dataset.c; render(); },
+  "row-add": () => { $("#rows").insertAdjacentHTML("beforeend", rowHtml()); $("#rows").lastElementChild.querySelector("input").focus(); },
+  "inv-next": () => submit(o => inviteForm({ side: o.side })),
+  "grp-ok": b => confirmAll(grp(D.guests.find(g => g.id === b.dataset.id))),
+  "ok-all": b => { if (twice(b, "Na pewno wszystkich?")) return confirmAll(D.guests.filter(g => !g.confirmed)); },
+  "inv-text": b => textForm(invites().find(v => v.gs[0].id === b.dataset.id).gs), xlsx,
+  "inv-copy": async () => { await navigator.clipboard.writeText(invites().map((v, i) => `${i + 1}. ${v.text}`).join("\n")); toast("Skopiowane"); },
+  person: b => { const p = D.people.find(x => x.user_id === b.dataset.id); form({ title: p.email, row: p, fields: [["name", "Jak podpisywać tę osobę", "wide", "np. Mama"]], save: async o => { const r = await ask(sb.from("wesele_osoby").update({ name: o.name }).eq("wesele_id", D.w.id).eq("user_id", p.user_id).select().single()); Object.assign(p, r); toast("Zapisane"); } }); },
   retry: () => { S.phase = "load"; render(); boot(); }, logout: async () => { await sb.auth.signOut(); location.hash = ""; location.reload(); },
   signup: async () => {
     const email = $("#em").value.trim().toLowerCase(), password = $("#pw").value; S.err = S.info = "";
@@ -485,7 +569,7 @@ const A = {
 };
 document.addEventListener("click", async e => {
   if (e.target === dlg && !dlg.querySelector("form")) return dlg.close();
-  const b = e.target.closest("[data-a]"); if (!b || (!S.edit && EDIT.has(b.dataset.a))) return;
+  const b = e.target.closest("[data-a]"); if (!b || (!S.edit && EDIT.has(b.dataset.a) && !(S.ge && GUEST.has(b.dataset.a)))) return;
   try { await A[b.dataset.a]?.(b); } catch (x) { const f = dlg.open && $("#ferr"); f ? f.textContent = msg(x) : toast(msg(x)); }
 });
 document.addEventListener("submit", async e => {
@@ -500,6 +584,7 @@ document.addEventListener("submit", async e => {
 document.addEventListener("change", async e => {
   const d = e.target.dataset, [k, id, row] = d.status ? ["props", d.status, { status: e.target.value }] : d.rsvp ? ["guests", d.rsvp, { rsvp: e.target.value }] : d.done ? ["events", d.done, { done: e.target.checked }] : [];
   if (!k) return;
+  if (!S.edit && !(k === "guests" && S.ge)) return;
   try { await save(k, row, id); } catch (x) { toast(msg(x)); } render();
   if (dlg.open && d.done) e.target.closest("li").classList.toggle("done", e.target.checked);
 });

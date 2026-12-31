@@ -131,3 +131,10 @@ select.st:disabled{opacity:1;appearance:none;color:var(--ink);padding:4px 14px}
 .lock{grid-column:1/-1;justify-self:start;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:4px 14px;border:1px solid var(--line);border-radius:20px;background:none;color:var(--blue);font-size:15px;cursor:pointer}
 .lock.on{background:var(--leaf);border-color:transparent;color:var(--ink)}
 @media(min-width:700px){.list>.bu{grid-template-columns:1fr 130px 150px}.lock{grid-column:auto;justify-self:end}}
+/* goście: wstępna lista, zatwierdzanie, zaproszenia */
+.grow{display:grid;grid-template-columns:1fr 150px;gap:8px;margin-bottom:8px}
+.ih{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 16px}.ih h3{margin:0}
+.acts{display:flex;align-items:center;gap:14px}.acts .lnk{font-size:15px}.acts .lock{grid-column:auto}
+.list.solo{margin:0}.list.solo+.list.solo>li{border-top:0}.list.solo>li{flex-wrap:wrap}.search{margin-bottom:14px}
+.inv{margin:22px 0}
+@media(max-width:560px){.list.solo>li .main{flex:1 1 60%}.foot{flex-wrap:wrap}.foot .btn{padding:8px 13px}.foot:has([data-a=inv-next]) .sp{display:none}.foot:has([data-a=inv-next]) .btn{flex:1 1 auto}.tabs button{padding:6px 11px;font-size:15px}}
