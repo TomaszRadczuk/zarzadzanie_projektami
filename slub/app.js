@@ -648,7 +648,9 @@ function render() {
   document.title = D.w.name; document.body.classList.toggle("view", !S.edit);
   if (!S.edit && PRIV.includes(S.view) && !(S.ge && S.view === "goscie")) S.view = "start";
   topEl.innerHTML = head();
-  nav.innerHTML = VIEWS.filter(v => S.edit || !PRIV.includes(v[0]) || (S.ge && v[0] === "goscie")).map(([k, n]) => `<a href="#${k}"${S.view === k ? ' aria-current="page"' : ""}>${n}</a>`).join("");
+  const mo = nav.classList.contains("open"), mf = document.activeElement?.id === "mb";
+  nav.innerHTML = `<button id="mb" type="button" aria-expanded="${mo}" aria-controls="navl"><span>${name(VIEWS, S.view)}</span><b>Menu<i></i></b></button><div id="navl">${VIEWS.filter(v => S.edit || !PRIV.includes(v[0]) || (S.ge && v[0] === "goscie")).map(([k, n]) => `<a href="#${k}"${S.view === k ? ' aria-current="page"' : ""}>${n}</a>`).join("")}</div>`;
+  if (mf) $("#mb").focus({ preventScroll: true });
   app.innerHTML = (S.err ? Err() : "") + V[S.view]();
   document.body.classList.toggle("tight", S.view === "stoly");
   if (S.view === "stoly") { if (S.v) setView(); else fitView(); const n = $("#tray"); if (sc && n) [n.scrollLeft, n.scrollTop] = sc; }
@@ -746,6 +748,10 @@ document.addEventListener("change", async e => {
 });
 document.addEventListener("change", e => { if (e.target.id === "f_shape") dimLabels(); if (e.target.id === "spre") { S.pre = e.target.checked; render(); } });
 document.addEventListener("input", e => { if (e.target.id === "sq") { S.sq = e.target.value; render(); } if (e.target.id === "q") { S.q = e.target.value; render(); } });
+// menu na telefonie
+const menu = on => { nav.classList.toggle("open", on); $("#mb")?.setAttribute("aria-expanded", on); };
+document.addEventListener("click", e => { const b = e.target.closest?.("#mb"); if (b) menu(!nav.classList.contains("open")); else if (!e.target.closest?.("#navl") || e.target.closest("a")) menu(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && nav.classList.contains("open")) { menu(false); $("#mb").focus(); } });
 addEventListener("hashchange", route);
 let rw = innerWidth; addEventListener("resize", () => { if (innerWidth !== rw) { rw = innerWidth; if (S.view === "stoly") setView(); if (S.phase === "ok") { topEl.innerHTML = head(); fitPins(); } } });
 
