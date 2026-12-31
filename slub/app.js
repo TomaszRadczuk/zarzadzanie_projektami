@@ -8,12 +8,12 @@ const PUB = {
   events: "id,wesele_id,title,day,start,finish,kind,categories,proposal_id,place,done,created_at", boards: "*", pins: "*"
 };
 const $ = s => document.querySelector(s), app = $("#app"), topEl = $("#top"), nav = $("#nav"), dlg = $("#dlg");
-const VIEWS = [["start", "Start"], ["propozycje", "Propozycje"], ["kalendarz", "Kalendarz"], ["inspiracje", "Inspiracje"], ["goscie", "Goście"], ["budzet", "Budżet"]];
-const PRIV = ["goscie", "budzet", "ustawienia"]; // tylko dla osób z prawem edycji
+const VIEWS = [["start", "Start"], ["propozycje", "Propozycje"], ["kalendarz", "Kalendarz"], ["inspiracje", "Inspiracje"], ["goscie", "Goście"], ["stoly", "Stoły"], ["budzet", "Budżet"]];
+const PRIV = ["goscie", "stoly", "budzet", "ustawienia"]; // tylko dla osób z prawem edycji
 const STATUS = [["pomysl", "Pomysł"], ["kontakt", "Pytamy"], ["spotkanie", "Umówione"], ["wybrane", "Wybrane"], ["odpada", "Odpada"]];
 const RSVP = [["lista", "Na liście"], ["zaproszony", "Zaproszony"], ["tak", "Będzie"], ["nie", "Nie będzie"]];
 const KIND = [["spotkanie", "Spotkanie, oglądanie"], ["targi", "Targi, wydarzenie"], ["zadanie", "Do zrobienia"], ["platnosc", "Płatność"], ["inne", "Inne"]];
-const TBL = { props: "wesele_propozycje", events: "wesele_terminy", guests: "wesele_goscie", budget: "wesele_budzet", boards: "wesele_tablice", pins: "wesele_inspiracje" };
+const TBL = { props: "wesele_propozycje", events: "wesele_terminy", guests: "wesele_goscie", budget: "wesele_budzet", tables: "wesele_stoly", boards: "wesele_tablice", pins: "wesele_inspiracje" };
 const MON = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień"];
 
 // ---------- pomocnicze ----------
@@ -40,8 +40,8 @@ const msg = e => {
 const ask = async p => { const { data, error } = await p; if (error) throw error; return data; };
 
 // ---------- stan ----------
-const D = { w: null, props: [], events: [], guests: [], budget: [], boards: [], pins: [], people: [] };
-const S = { user: null, phase: "load", err: "", info: "", view: "start", cat: "", sort: "", rsvp: "", q: "", month: today().slice(0, 7), day: today(), board: null, pcat: "", ecat: "", admin: false, edit: false, ge: false, gv: "wstepna", who: "" };
+const D = { w: null, props: [], events: [], guests: [], budget: [], tables: [], boards: [], pins: [], people: [] };
+const S = { user: null, phase: "load", err: "", info: "", view: "start", cat: "", sort: "", rsvp: "", q: "", month: today().slice(0, 7), day: today(), board: null, pcat: "", ecat: "", admin: false, edit: false, ge: false, gv: "wstepna", who: "", v: null, sel: "", pick: null, pre: null, sq: "" };
 const signed = {};
 const byProp = id => D.props.find(p => p.id === id);
 const evs = () => [...D.events].sort((a, b) => (a.day + (a.start || "")).localeCompare(b.day + (b.start || "")));
@@ -60,7 +60,7 @@ async function load() {
   // Supabase oddaje najwyżej 1000 wierszy naraz
   const all = async k => { let out = [], n; do { n = await ask(c.from(TBL[k]).select(edit ? "*" : PUB[k]).eq("wesele_id", w.id).order("created_at").order("id").range(out.length, out.length + 999)); out = out.concat(n); } while (n.length === 1000); return out; };
   const [people, gl, ...r] = await Promise.all([edit || g ? ask(sb.from("wesele_osoby").select("*").eq("wesele_id", w.id)) : [], g ? ask(sb.from(TBL.guests).select("*").eq("wesele_id", w.id).order("created_at").order("id").limit(1000)) : [], ...keys.map(all)]);
-  Object.assign(D, { w, people, guests: gl, budget: [] }); keys.forEach((k, i) => D[k] = r[i]); S.edit = edit; S.ge = edit || !!g;
+  Object.assign(D, { w, people, guests: gl, budget: [], tables: [] }); keys.forEach((k, i) => D[k] = r[i]); S.edit = edit; S.ge = edit || !!g;
   const need = [...D.props, ...D.pins].map(x => x.photo).filter(p => p && !signed[p]);
   if (need.length) { const u = await ask(c.storage.from("wesele").createSignedUrls(need, 86400)); u.forEach(x => { if (x.signedUrl) signed[x.path] = x.signedUrl; }); }
 }
@@ -81,7 +81,7 @@ async function boot() {
   render();
 }
 let chan, lt;
-const refresh = () => { clearTimeout(lt); lt = setTimeout(async () => { try { await load(); render(); } catch { } }, 400); };
+const refresh = () => { clearTimeout(lt); lt = setTimeout(async () => { if (drag) return refresh(); try { await load(); if (drag) return refresh(); render(); } catch { } }, 400); };
 function live() {
   if (chan) return;
   chan = sb.channel("wesele"); for (const t of Object.values(TBL)) chan.on("postgres_changes", { event: "*", schema: "public", table: t }, refresh);
@@ -101,6 +101,7 @@ async function remove(k, id) {
   D[k] = D[k].filter(x => x.id !== id);
   if (r?.photo) sb.storage.from("wesele").remove([r.photo]);
   if (k === "props") for (const x of [...D.events, ...D.pins, ...D.budget]) if (x.proposal_id === id) x.proposal_id = null;
+  if (k === "tables") for (const g of D.guests) if (g.table_id === id) g.table_id = g.seat_no = null;
 }
 async function upload(file) {
   let blob;
@@ -199,6 +200,7 @@ function evForm(e, preset = {}) {
   });
 }
 const TYPES = [["d", "Dorosły"], ["c", "Dziecko"], ["t", "Osoba towarzysząca"]], PLUS = "Osoba towarzysząca";
+const tname = g => D.tables.find(t => t.id === g.table_id)?.name || "";
 const typ = g => g.companion ? "t" : g.child ? "c" : "d", kindOf = t => ({ child: t === "c", companion: t === "t" });
 const SIDES = ["Klaudia", "Tomek", "Wspólni znajomi"], sideOpts = v => [["", "Nie wybrano"], ...[...new Set([...SIDES, ...(v ? [v] : [])])].map(x => [x, x])];
 const uniq = k => [...new Set(D.guests.map(x => x[k]).filter(Boolean))];
@@ -236,7 +238,7 @@ function guestForm(g) {
   if (g.confirmed && !S.edit) return toast("Ten gość jest już zatwierdzony. Zmieni go osoba z pełną edycją.");
   form({
     title: g.name, row: { ...g, tp: typ(g) }, del: ["guests", g.id],
-    fields: [["name", "Imię i nazwisko", "wide"], ["tp", "Kto", "select", TYPES], ...(S.edit ? [["confirmed", "Zatwierdzony gość", "check"]] : []), ["invite", "Wspólne zaproszenie", "text", uniq("invite")], ["side", "Od kogo", "select", sideOpts(g.side)], ["rsvp", "Odpowiedź", "select", RSVP], ["seat", "Stół", "text", uniq("seat")], ["lodging", "Potrzebuje noclegu", "check"], ["transport", "Potrzebuje transportu", "check"], ["diet", "Dieta, alergie", "wide"], ["contact", "Telefon lub e-mail", "wide"], ["notes", "Notatki", "area"]],
+    fields: [["name", "Imię i nazwisko", "wide"], ["tp", "Kto", "select", TYPES], ...(S.edit ? [["confirmed", "Zatwierdzony gość", "check"]] : []), ["invite", "Wspólne zaproszenie", "text", uniq("invite")], ["side", "Od kogo", "select", sideOpts(g.side)], ["rsvp", "Odpowiedź", "select", RSVP], ["lodging", "Potrzebuje noclegu", "check"], ["transport", "Potrzebuje transportu", "check"], ["diet", "Dieta, alergie", "wide"], ["contact", "Telefon lub e-mail", "wide"], ["notes", "Notatki", "area"]],
     save: async ({ tp, ...o }) => { if (!o.name && tp === "t") o.name = PLUS; must(o.name, "Wpisz imię i nazwisko."); await save("guests", { ...o, ...kindOf(tp) }, g.id); toast("Zapisane"); }
   });
 }
@@ -254,21 +256,152 @@ function textForm(gs) {
     save: async o => { const r = await ask(sb.from(TBL.guests).update({ invite_text: o.t.replace(/\s*\n\s*/g, " ") }).in("id", gs.map(g => g.id)).select()); for (const x of r) D.guests[D.guests.findIndex(g => g.id === x.id)] = x; toast("Zapisane"); }
   });
 }
-async function xlsx() {
-  const { zipSync, strToU8 } = await import("./lib/fflate.js"), x = v => esc(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, ""), I = invites();
+const xlsx = () => book([["Nr", "Tekst na zaproszeniu", "Liczba osób", "W tym dzieci"], ...invites().map((v, i) => [i + 1, v.text, v.gs.length, v.kids])], [6, 70, 14, 14], "Zaproszenia", "zaproszenia.xlsx");
+async function book(rows, widths, sheet, file) {
+  const { zipSync, strToU8 } = await import("./lib/fflate.js"), x = v => esc(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "");
   const col = i => String.fromCharCode(65 + i), cell = (v, r, i, st) => typeof v === "number" ? `<c r="${col(i)}${r}" s="${st}"><v>${v}</v></c>` : `<c r="${col(i)}${r}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`;
-  const rows = [["Nr", "Tekst na zaproszeniu", "Liczba osób", "W tym dzieci"], ...I.map((v, i) => [i + 1, v.text, v.gs.length, v.kids])];
   const h = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', m = "http://schemas.openxmlformats.org/", o = m + "officeDocument/2006/relationships", ss = m + "spreadsheetml/2006/main";
   const f = {
     "[Content_Types].xml": `${h}<Types xmlns="${m}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
     "_rels/.rels": `${h}<Relationships xmlns="${m}package/2006/relationships"><Relationship Id="rId1" Type="${o}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    "xl/workbook.xml": `${h}<workbook xmlns="${ss}" xmlns:r="${o}"><sheets><sheet name="Zaproszenia" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/workbook.xml": `${h}<workbook xmlns="${ss}" xmlns:r="${o}"><sheets><sheet name="${sheet}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
     "xl/_rels/workbook.xml.rels": `${h}<Relationships xmlns="${m}package/2006/relationships"><Relationship Id="rId1" Type="${o}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${o}/styles" Target="styles.xml"/></Relationships>`,
     "xl/styles.xml": `${h}<styleSheet xmlns="${ss}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
-    "xl/worksheets/sheet1.xml": `${h}<worksheet xmlns="${ss}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="6" customWidth="1"/><col min="2" max="2" width="70" customWidth="1"/><col min="3" max="4" width="14" customWidth="1"/></cols><sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.map((v, j) => cell(v, i + 1, j, i ? 0 : 1)).join("")}</row>`).join("")}</sheetData></worksheet>`
+    "xl/worksheets/sheet1.xml": `${h}<worksheet xmlns="${ss}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.map((v, j) => cell(v, i + 1, j, i ? 0 : 1)).join("")}</row>`).join("")}</sheetData></worksheet>`
   };
-  dl(new Blob([zipSync(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, strToU8(v)])))], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "zaproszenia.xlsx");
+  dl(new Blob([zipSync(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, strToU8(v)])))], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), file);
 }
+
+// ---------- stoły ----------
+// Plan sali w SVG, 1 jednostka = 1 cm. Goście i stoły przeciągane przez Pointer Events (mysz, palec, rysik).
+const SHAPES = [["okragly", "Okrągły"], ["prostokat", "Prostokątny lub kwadratowy"], ["owalny", "Owalny"], ["strefa", "Miejsce bez krzeseł (parkiet, DJ)"]];
+const PRESET = [["Okrągły 150 cm, 8 osób", "okragly", 150, 150, 8], ["Okrągły 180 cm, 10 osób", "okragly", 180, 180, 10], ["Prostokątny 180 × 80 cm, 8 osób", "prostokat", 180, 80, 8], ["Prostokątny 240 × 90 cm, 10 osób", "prostokat", 240, 90, 10], ["Kwadratowy 90 cm, 4 osoby", "prostokat", 90, 90, 4], ["Para młoda 160 × 80 cm", "prostokat", 160, 80, 2, 1, "Para młoda"], ["Prezydialny 400 × 80 cm, 6 osób", "prostokat", 400, 80, 6, 1, "Stół prezydialny"], ["Parkiet 5 × 5 m", "strefa", 500, 500, 0, 0, "Parkiet"], ["DJ lub zespół 3 × 2 m", "strefa", 300, 200, 0, 0, "DJ"]];
+const at = (t, n) => D.guests.find(g => g.table_id === t.id && g.seat_no === n), atT = t => D.guests.filter(g => g.table_id === t.id).sort((a, b) => a.seat_no - b.seat_no);
+const initials = g => g.companion && g.name === PLUS ? "+1" : g.name.split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0].toUpperCase()).join("");
+const sideCls = g => "s" + (SIDES.indexOf(g.side) + 1);
+const guessSeats = (sh, w, h, one) => sh === "strefa" ? 0 : Math.max(1, one ? Math.floor(Math.max(w, h) / 60) : sh === "prostokat" ? 2 * Math.floor(Math.max(w, h) / 60) + (Math.min(w, h) >= 75 ? 2 * Math.floor(Math.min(w, h) / 75) : 0) : Math.round(Math.PI * (w + h) / 2 / 60));
+function seatPos(t) { // miejsca względem środka stołu, zgodnie z ruchem wskazówek
+  const n = t.seats, off = 30; if (!n || t.shape === "strefa") return [];
+  if (t.shape !== "prostokat" && !t.one_side) return Array.from({ length: n }, (_, i) => { const a = (i / n - .25) * 2 * Math.PI; return { x: (t.w / 2 + off) * Math.cos(a), y: (t.h / 2 + off) * Math.sin(a) }; });
+  const flip = t.h > t.w, L = Math.max(t.w, t.h), Q = Math.min(t.w, t.h), out = [];
+  const e = t.one_side || n < 4 ? 0 : L > Q * 1.3 ? (n >= 6 && n % 2 === 0 || n % 2 ? 1 : 0) : Math.floor(n / 4), end2 = e && n % 2 && L > Q * 1.3 ? 0 : e, top = t.one_side ? n : Math.ceil((n - e - end2) / 2), bot = n - e - end2 - top;
+  for (let i = 0; i < top; i++) out.push({ x: -L / 2 + L * (i + .5) / top, y: -Q / 2 - off });
+  for (let i = 0; i < e; i++) out.push({ x: L / 2 + off, y: -Q / 2 + Q * (i + .5) / e });
+  for (let i = bot - 1; i >= 0; i--) out.push({ x: -L / 2 + L * (i + .5) / bot, y: Q / 2 + off });
+  for (let i = end2 - 1; i >= 0; i--) out.push({ x: -L / 2 - off, y: -Q / 2 + Q * (i + .5) / end2 });
+  return flip ? out.map(p => ({ x: -p.y, y: p.x })) : out;
+}
+const reach = t => Math.hypot(t.w, t.h) / 2 * (t.shape === "okragly" ? .71 : 1) + (t.seats ? 55 : 0);
+function freeSpot(t) {
+  const R = reach(t), W = D.w.room_w, H = D.w.room_h, free = (x, y) => D.tables.every(o => Math.hypot(o.x - x, o.y - y) >= R + reach(o));
+  for (let y = R; y <= Math.max(R, H - R); y += 50) for (let x = R; x <= Math.max(R, W - R); x += 50) if (free(x, y)) return { x: Math.round(x), y: Math.round(y) };
+  return { x: Math.round(W / 2), y: Math.round(H / 2) };
+}
+const eligible = () => { const pre = S.pre ?? !D.guests.some(g => g.confirmed); return D.guests.filter(g => g.rsvp !== "nie" && (g.confirmed || pre)); };
+function tableForm(t) {
+  form({
+    title: t ? t.name : "Dodaj stół", cta: t ? "Zapisz" : "Dodaj", row: t || { shape: "okragly", w: 150, h: 150, seats: 8, count: 1 }, del: t && ["tables", t.id],
+    pre: t ? "" : `<div class="w multi">${PRESET.map((p, i) => `<button class="lock" type="button" data-a="t-preset" data-i="${i}">${p[0]}</button>`).join("")}</div>`,
+    fields: [["shape", "Kształt", "select", SHAPES], ["w", "Szerokość w cm", "number"], ["h", "Głębokość w cm", "number"], ["seats", "Ile krzeseł", "number"], ["one_side", "Krzesła tylko z jednej strony", "check"], ["name", "Nazwa", "text", t ? "" : "np. Stół 1 (puste: numer)"], ...(t ? [] : [["count", "Ile takich stołów", "number"]])],
+    save: async ({ count, ...o }) => {
+      if (o.shape === "okragly") o.h = o.w;
+      for (const k of ["w", "h"]) { must(o[k], "Podaj wymiary w centymetrach."); whole(o[k], "Wymiary podaj w pełnych centymetrach."); if (o[k] < 40 || o[k] > 3000) throw new Error("Wymiar musi mieć od 40 cm do 30 m."); }
+      if (o.shape === "strefa") { o.seats = 0; o.one_side = false; } else if (o.seats == null) o.seats = guessSeats(o.shape, o.w, o.h, o.one_side);
+      whole(o.seats, "Liczba krzeseł musi być całkowita."); if (o.seats > 60) throw new Error("Przy jednym stole może być najwyżej 60 krzeseł.");
+      if (t) { must(o.name, "Wpisz nazwę stołu."); await save("tables", o, t.id); await syncSeats(t.id, o.seats); return toast("Zapisane"); }
+      count = count ?? 1; whole(count, "Liczba stołów musi być całkowita."); if (count < 1 || count > 40) throw new Error("Naraz możesz dodać od 1 do 40 stołów.");
+      let nr = Math.max(0, ...D.tables.map(x => +(x.name.match(/^Stół (\d+)$/) || [])[1] || 0)), last;
+      for (let i = 0; i < count; i++) last = await save("tables", { ...o, name: o.name ? o.name + (count > 1 ? " " + (i + 1) : "") : o.shape === "strefa" ? "Parkiet" : "Stół " + ++nr, ...freeSpot(o) });
+      S.sel = count === 1 ? last.id : ""; S.pick = null; S.v = null; toast(count === 1 ? "Dodane, przeciągnij na miejsce" : "Dodano stoły: " + count);
+    }
+  });
+  dimLabels();
+}
+function dimLabels() { const s = $("#f_shape"); if (!s || !$("#f_h")) return; const o = s.value === "okragly", z = s.value === "strefa"; $("#f_w").parentElement.firstChild.data = o ? "Średnica w cm" : "Szerokość w cm"; $("#f_h").parentElement.hidden = o; $("#f_seats").parentElement.hidden = $("#f_one_side").parentElement.hidden = z; }
+const syncSeats = (id, seats) => { for (const g of D.guests) if (g.table_id === id && g.seat_no > seats) g.table_id = g.seat_no = null; };
+function roomForm() {
+  form({ title: "Wielkość sali", row: { a: D.w.room_w / 100, b: D.w.room_h / 100 }, fields: [["a", "Szerokość w metrach", "number"], ["b", "Długość w metrach", "number"]], save: async o => { for (const v of [o.a, o.b]) if (!(v >= 3 && v <= 100)) throw new Error("Podaj wymiar od 3 do 100 metrów."); D.w = await ask(sb.from("wesele").update({ room_w: Math.round(o.a * 100), room_h: Math.round(o.b * 100) }).eq("id", D.w.id).select().single()); S.v = null; toast("Zapisane"); } });
+}
+async function seat(ids, table, n) {
+  const r = await ask(sb.rpc("wesele_posadz", { p_guests: ids, p_table: table, p_seat: n })); for (const x of r) { const i = D.guests.findIndex(g => g.id === x.id); if (i >= 0) D.guests[i] = x; }
+  S.pick = null; render();
+}
+const trySeat = (...a) => seat(...a).catch(e => { toast(msg(e)); render(); });
+const hallXls = () => book([["Stół", "Miejsce", "Gość", "Kto", "Dieta, alergie"], ...D.tables.filter(t => t.seats).sort((a, b) => a.name.localeCompare(b.name, "pl", { numeric: true })).flatMap(t => atT(t).map(g => [t.name, g.seat_no, g.name, name(TYPES, typ(g)), g.diet]))], [22, 10, 36, 20, 36], "Stoły", "stoly.xlsx");
+
+function hallSvg() {
+  const W = D.w.room_w, H = D.w.room_h, body = t => t.shape === "okragly" || t.shape === "owalny" ? `<ellipse class="bd" rx="${t.w / 2}" ry="${t.h / 2}"/>` : `<rect class="bd" x="${-t.w / 2}" y="${-t.h / 2}" width="${t.w}" height="${t.h}" rx="${t.shape === "strefa" ? 0 : 6}"/>`;
+  const one = t => {
+    const n = atT(t).length;
+    return `<g class="tb ${t.shape}${S.sel === t.id ? " sel" : ""}" data-t="${t.id}" transform="translate(${t.x} ${t.y}) rotate(${t.rot})" tabindex="0" role="button" aria-label="${esc(t.name)}${t.seats ? `, zajęte ${n} z ${t.seats}` : ""}">${body(t)}
+    ${seatPos(t).map((p, i) => { const g = at(t, i + 1); return `<g class="seat${g ? " on " + sideCls(g) + (g.child ? " kid" : "") + (S.pick?.includes(g.id) ? " pk" : "") : ""}" data-s="${i + 1}"${g ? ` data-g="${g.id}"` : ""} transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) rotate(${-t.rot})" tabindex="0" role="button" aria-label="${esc(t.name)}, miejsce ${i + 1}: ${g ? esc(g.name) : "wolne"}"><title>${g ? esc(g.name) : "Miejsce " + (i + 1)}</title><circle r="23"/><text dy="6">${g ? esc(initials(g)) : i + 1}</text></g>`; }).join("")}
+    <g transform="rotate(${-t.rot})" class="lb"><text dy="${t.seats ? -2 : 8}">${esc(t.name)}</text>${t.seats ? `<text class="ct" dy="24">${n}/${t.seats}</text>` : ""}</g></g>`;
+  };
+  return `<svg id="hall" aria-label="Plan sali"><defs><pattern id="gr" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100"/></pattern></defs><rect class="room" width="${W}" height="${H}"/><rect width="${W}" height="${H}" fill="url(#gr)" pointer-events="none"/>${[...D.tables].sort((a, b) => (b.shape === "strefa") - (a.shape === "strefa") || (a.id === S.sel) - (b.id === S.sel)).map(one).join("")}</svg>`;
+}
+function setView() { const h = $("#hall"); if (!h) return; const r = h.getBoundingClientRect(); if (!r.width) return; h.setAttribute("viewBox", `${S.v.x} ${S.v.y} ${S.v.w} ${S.v.w * r.height / r.width}`); }
+function fitView() {
+  const h = $("#hall"); if (!h) return; const r = h.getBoundingClientRect(), T = D.tables;
+  const x0 = T.length ? Math.min(...T.map(t => t.x - reach(t))) - 30 : 0, y0 = T.length ? Math.min(...T.map(t => t.y - reach(t))) - 30 : 0, x1 = T.length ? Math.max(...T.map(t => t.x + reach(t))) + 30 : D.w.room_w, y1 = T.length ? Math.max(...T.map(t => t.y + reach(t))) + 30 : D.w.room_h;
+  const w = Math.max(x1 - x0, (y1 - y0) * r.width / r.height, 400); S.v = { x: (x0 + x1 - w) / 2, y: (y0 + y1 - w * r.height / r.width) / 2, w }; setView();
+}
+function zoom(f, cx, cy) { const r = $("#hall").getBoundingClientRect(); cx ??= r.left + r.width / 2; cy ??= r.top + r.height / 2; const p = toHall(cx, cy), w = Math.min(12000, Math.max(200, S.v.w * f)), k = w / S.v.w; S.v = { x: p.x - (p.x - S.v.x) * k, y: p.y - (p.y - S.v.y) * k, w }; setView(); }
+const toHall = (cx, cy) => { const r = $("#hall").getBoundingClientRect(), k = S.v.w / r.width; return { x: S.v.x + (cx - r.left) * k, y: S.v.y + (cy - r.top) * k, k }; };
+function hit(cx, cy) { // na co upuszczamy: lista gości, krzesło albo stół
+  if (document.elementFromPoint(cx, cy)?.closest("#tray")) return { tray: true };
+  const r = $("#hall").getBoundingClientRect(); if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return null;
+  const p = toHall(cx, cy); let best = null;
+  for (const t of D.tables) {
+    if (!t.seats) continue;
+    const a = -t.rot * Math.PI / 180, dx = p.x - t.x, dy = p.y - t.y, x = dx * Math.cos(a) - dy * Math.sin(a), y = dx * Math.sin(a) + dy * Math.cos(a);
+    const d = t.shape === "prostokat" ? Math.hypot(Math.max(Math.abs(x) - t.w / 2, 0), Math.max(Math.abs(y) - t.h / 2, 0)) : Math.max(0, (Math.hypot(x / (t.w / 2), y / (t.h / 2)) - 1) * Math.min(t.w, t.h) / 2);
+    if (d <= Math.max(60, 24 * p.k) && (!best || d < best.d)) best = { t, d, x, y };
+  }
+  if (!best) return null;
+  let n = null, m = Math.max(32, 14 * p.k); seatPos(best.t).forEach((q, i) => { const d = Math.hypot(q.x - best.x, q.y - best.y); if (d < m) { m = d; n = i + 1; } });
+  if (n && at(best.t, n) && 23 / p.k < 9) n = null; // przy małym powiększeniu nie zamieniamy ludzi przypadkiem
+  return { t: best.t, n };
+}
+let drag = null; const ptrs = new Map();
+const mark = h => { document.querySelectorAll("#seatw .hot").forEach(e => e.classList.remove("hot")); if (!h) return; (h.tray ? $("#tray") : h.n ? $(`[data-t="${h.t.id}"] [data-s="${h.n}"]`) : $(`[data-t="${h.t.id}"]`))?.classList.add("hot"); };
+const endDrag = () => { drag?.ghost?.remove(); mark(null); document.body.classList.remove("dragging"); drag = null; };
+function tapAt(el) {
+  const g = el.closest("[data-g]"), s = el.closest("[data-s]"), t = el.closest("[data-t]"), ids = g?.dataset.g.split(",");
+  if (S.pick && t && !(ids && S.pick.join() === ids.join())) { const T = D.tables.find(x => x.id === t.dataset.t); if (T.seats) return trySeat(S.pick, T.id, s ? +s.dataset.s : null); }
+  if (g) { S.pick = S.pick?.join() === ids.join() ? null : ids; S.sel = ""; } else if (t) { S.sel = S.sel === t.dataset.t ? "" : t.dataset.t; S.pick = null; } else { S.sel = ""; S.pick = null; }
+  render();
+}
+document.addEventListener("pointerdown", e => {
+  if (S.view !== "stoly" || dlg.open || e.button > 0 || !e.target.closest?.("#hall,#tray")) return;
+  const el = e.target, hall = el.closest("#hall"), g = el.closest("[data-g]"), t = el.closest("[data-t]"); if (!hall && !g) return;
+  if (hall) { ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptrs.size === 2) { if (drag?.type === "table" && drag.moved) Object.assign(drag.t, drag.from); endDrag(); const [a, b] = [...ptrs.values()]; drag = { type: "pinch", d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; return; } if (e.pointerType === "mouse") e.preventDefault(); }
+  if (drag) return;
+  const T = t && D.tables.find(x => x.id === t.dataset.t), touch = e.pointerType !== "mouse";
+  // palcem: krzesło lub stół rusza się dopiero po zaznaczeniu, inaczej przesuwamy widok
+  const type = g && (!hall || !touch || S.pick?.includes(g.dataset.g) || S.sel === T?.id) ? "guest" : T && (!touch || S.sel === T.id) ? "table" : "pan";
+  drag = { type, id: e.pointerId, el, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, t: T, from: T && { x: T.x, y: T.y }, ids: g?.dataset.g.split(","), label: g && (g.dataset.l || D.guests.find(x => x.id === g.dataset.g)?.name) };
+});
+document.addEventListener("pointermove", e => {
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!drag) return;
+  if (drag.type === "pinch") { if (ptrs.size < 2) return; const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, k = toHall(x, y).k; S.v.x -= (x - drag.x) * k; S.v.y -= (y - drag.y) * k; zoom(drag.d / Math.max(d, 1), x, y); Object.assign(drag, { d, x, y }); return; }
+  if (e.pointerId !== drag.id) return;
+  if (!drag.moved) { if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 6) return; drag.moved = true; document.body.classList.add("dragging"); if (drag.type === "guest") { drag.ghost = document.createElement("div"); drag.ghost.className = "ghost"; drag.ghost.textContent = drag.label; document.body.append(drag.ghost); } }
+  if (drag.type === "guest") { drag.ghost.style.transform = `translate(${e.clientX}px,${e.clientY}px)`; mark(hit(e.clientX, e.clientY)); }
+  else { const k = toHall(0, 0).k; if (drag.type === "pan") { S.v.x -= (e.clientX - drag.lx) * k; S.v.y -= (e.clientY - drag.ly) * k; setView(); } else { const c = (v, m) => Math.round(Math.min(m, Math.max(0, v)) / 10) * 10; drag.t.x = c(drag.from.x + (e.clientX - drag.sx) * k, D.w.room_w); drag.t.y = c(drag.from.y + (e.clientY - drag.sy) * k, D.w.room_h); $(`[data-t="${drag.t.id}"]`)?.setAttribute("transform", `translate(${drag.t.x} ${drag.t.y}) rotate(${drag.t.rot})`); } }
+  drag.lx = e.clientX; drag.ly = e.clientY;
+});
+document.addEventListener("pointerup", e => {
+  ptrs.delete(e.pointerId); if (!drag) return;
+  if (drag.type === "pinch") { if (!ptrs.size) endDrag(); return; }
+  if (e.pointerId !== drag.id) return; const d = drag, h = d.type === "guest" && d.moved && hit(e.clientX, e.clientY); endDrag();
+  if (!d.moved) return tapAt(d.el);
+  if (d.type === "guest" && h) return h.tray ? (d.ids.some(i => D.guests.find(g => g.id === i)?.table_id) && trySeat(d.ids, null, null)) : trySeat(d.ids, h.t.id, h.n);
+  if (d.type === "table") { S.sel = d.t.id; S.pick = null; save("tables", { x: d.t.x, y: d.t.y }, d.t.id).catch(x => { Object.assign(D.tables.find(t => t.id === d.t.id), d.from); toast(msg(x)); }).finally(render); }
+});
+document.addEventListener("pointercancel", e => { ptrs.delete(e.pointerId); if (!drag || (drag.type !== "pinch" && e.pointerId !== drag.id)) return; if (drag.type === "table") Object.assign(drag.t, drag.from); const t = drag.type; endDrag(); if (t === "table") render(); });
+document.addEventListener("keydown", e => { if (S.view !== "stoly" || dlg.open) return; if (e.key === "Escape" && (S.pick || S.sel)) { S.pick = null; S.sel = ""; return render(); } if ((e.key === "Enter" || e.key === " ") && e.target.closest?.("#hall [tabindex],#tray [data-g]")) { e.preventDefault(); tapAt(e.target); } });
+document.addEventListener("wheel", e => { if (!e.target.closest?.("#hall") || !(e.ctrlKey || e.metaKey)) return; e.preventDefault(); zoom(Math.exp(e.deltaY * .004), e.clientX, e.clientY); }, { passive: false });
 
 // ---------- budżet ----------
 const cost = b => b.amount == null ? null : b.per_person ? b.amount * heads() : +b.amount;
@@ -432,9 +565,9 @@ const V = {
     const pre = D.guests.filter(g => !g.confirmed), ok = D.guests.filter(g => g.confirmed), I = invites(), q = S.q.toLowerCase();
     const base = S.gv === "zatwierdzeni" ? ok : pre, adders = [...new Set(pre.map(g => g.added_by))];
     if (S.who && !adders.includes(S.who === "-" ? null : S.who)) S.who = "";
-    const l = base.filter(g => (S.gv !== "zatwierdzeni" || !S.rsvp || g.rsvp === S.rsvp) && (S.gv !== "wstepna" || !S.who || g.added_by === (S.who === "-" ? null : S.who)) && (!q || [g.name, g.invite, g.side, g.seat, g.diet].join(" ").toLowerCase().includes(q)));
+    const l = base.filter(g => (S.gv !== "zatwierdzeni" || !S.rsvp || g.rsvp === S.rsvp) && (S.gv !== "wstepna" || !S.who || g.added_by === (S.who === "-" ? null : S.who)) && (!q || [g.name, g.invite, g.side, tname(g), g.diet].join(" ").toLowerCase().includes(q)));
     const norm = g => g.name.toLowerCase().replace(/\s+/g, " ").trim(), seen = {}; for (const g of D.guests) if (!g.companion) seen[norm(g)] = (seen[norm(g)] || 0) + 1;
-    const li = (g, solo) => `<li><button class="main" type="button" data-a="guest" data-id="${g.id}"><b>${esc(g.name)}</b><small>${!g.companion && seen[norm(g)] > 1 ? '<span class="late">jest na liście dwa razy</span> ' : ""}${[g.companion && g.name !== PLUS && "osoba towarzysząca", g.child && "dziecko", g.side, solo && !g.confirmed && who(g.added_by) && "dodane: " + who(g.added_by), g.seat && "stół " + g.seat, g.diet, g.lodging && "nocleg", g.transport && "transport"].filter(Boolean).map(esc).join(", ")}</small></button>${g.confirmed ? `<select class="st ${g.rsvp}" data-rsvp="${g.id}" aria-label="Odpowiedź: ${esc(g.name)}"${S.edit ? "" : " disabled"}>${opts(RSVP, g.rsvp)}</select>` : solo ? acts([g]) : ""}</li>`;
+    const li = (g, solo) => `<li><button class="main" type="button" data-a="guest" data-id="${g.id}"><b>${esc(g.name)}</b><small>${!g.companion && seen[norm(g)] > 1 ? '<span class="late">jest na liście dwa razy</span> ' : ""}${[g.companion && g.name !== PLUS && "osoba towarzysząca", g.child && "dziecko", g.side, solo && !g.confirmed && who(g.added_by) && "dodane: " + who(g.added_by), tname(g), g.diet, g.lodging && "nocleg", g.transport && "transport"].filter(Boolean).map(esc).join(", ")}</small></button>${g.confirmed ? `<select class="st ${g.rsvp}" data-rsvp="${g.id}" aria-label="Odpowiedź: ${esc(g.name)}"${S.edit ? "" : " disabled"}>${opts(RSVP, g.rsvp)}</select>` : solo ? acts([g]) : ""}</li>`;
     const acts = gs => `<span class="acts"><button class="lnk" type="button" data-a="grp-add" data-id="${gs[0].id}" aria-label="Dopisz osobę do: ${esc(gs[0].invite || gs[0].name)}">Dopisz osobę</button>${S.edit && !gs[0].confirmed ? `<button class="lock" type="button" data-a="grp-ok" data-id="${gs[0].id}">Zatwierdź</button>` : ""}</span>`;
     const sec = gs => gs.length === 1 ? `<ul class="list solo">${li(gs[0], true)}</ul>` : `<section class="inv"><div class="ih"><div><h3>${esc(gs[0].invite)}</h3><small class="mut">${pl(gs.length, "osoba", "osoby", "osób")}${!gs[0].confirmed && who(gs[0].added_by) ? ", dodane: " + esc(who(gs[0].added_by)) : ""}</small></div>${S.edit || !gs[0].confirmed ? acts(gs) : ""}</div><ul class="list">${gs.map(g => li(g)).join("")}</ul></section>`;
     const tab = (k, t, n) => `<button type="button" data-a="gv" data-c="${k}" aria-pressed="${S.gv === k}">${t} ${n}</button>`, chips = (a, cur, list) => `<div class="chips">${list.map(([k, t]) => `<button type="button" data-a="${a}" data-c="${esc(k)}" aria-pressed="${cur === k}">${esc(t)}</button>`).join("")}</div>`;
@@ -450,6 +583,18 @@ const V = {
       ${groupsOf(l).map(sec).join("") || `<p class="mut" style="margin-top:16px">Nikt nie pasuje do tego wyszukiwania.</p>`}<div class="row" style="margin-top:24px">${S.edit && S.gv === "wstepna" && !q && !S.who ? `<button class="btn" type="button" data-a="ok-all">Zatwierdź wszystkich (${pre.length})</button>` : ""}<button class="btn" type="button" data-a="csv">Pobierz całą listę</button></div>`;
     return `<div class="head"><h2>Goście</h2><div class="row"><button class="btn" type="button" data-a="guest-paste">Wklej listę</button><button class="btn pri" type="button" data-a="guest-new">Dodaj gości</button></div></div>
     <div class="chips tabs">${tab("wstepna", "Wstępna", pre.length)}${tab("zatwierdzeni", "Zatwierdzeni", ok.length)}${S.edit ? tab("zaproszenia", "Zaproszenia", I.length) : ""}</div>${body}`;
+  },
+  stoly() {
+    const el = eligible(), un = el.filter(g => !g.table_id), q = S.sq.toLowerCase(), T = D.tables.find(t => t.id === S.sel), total = D.tables.reduce((a, t) => a + t.seats, 0), pre = S.pre ?? !D.guests.some(g => g.confirmed), hasPre = D.guests.some(g => !g.confirmed) && D.guests.some(g => g.confirmed);
+    const chip = (ids, label, cls = "") => `<button type="button" class="gc ${cls}${S.pick?.join() === ids.join() ? " pk" : ""}" data-g="${ids.join()}" data-l="${esc(label)}" aria-pressed="${S.pick?.join() === ids.join()}">${esc(label)}</button>`;
+    const list = groupsOf(un.filter(g => !q || (g.name + " " + g.invite).toLowerCase().includes(q))).map(gs => { const lab = g => g.companion && g.name === PLUS ? "+1: " + (gs[0].invite || "") : g.name; return gs.length > 1 ? `<div class="gg">${chip(gs.map(g => g.id), "Wszyscy: " + gs[0].invite + " (" + gs.length + ")", "all")}${gs.map(g => chip([g.id], lab(g), sideCls(g))).join("")}</div>` : `<div class="gg">${chip([gs[0].id], lab(gs[0]), sideCls(gs[0]))}</div>`; }).join("");
+    const pg = S.pick?.map(i => D.guests.find(g => g.id === i)).filter(Boolean) || []; if (S.pick && pg.length !== S.pick.length) S.pick = null;
+    const bar = S.pick ? `<b>${esc(pg.length > 1 ? pl(pg.length, "osoba", "osoby", "osób") + " razem" : pg[0].name)}</b><span class="mut">Dotknij stołu lub krzesła, żeby posadzić.</span>${pg.some(g => g.table_id) ? `<button class="lock" type="button" data-a="unseat">Zdejmij ze stołu</button>` : ""}<button class="lock" type="button" data-a="nopick">Anuluj</button>`
+      : T ? `<b>${esc(T.name)}</b>${T.seats || T.shape !== "strefa" ? `<span class="stp"><button type="button" data-a="t-seats" data-n="-1" aria-label="Mniej krzeseł">−</button><span>${pl(T.seats, "krzesło", "krzesła", "krzeseł")}</span><button type="button" data-a="t-seats" data-n="1" aria-label="Więcej krzeseł">+</button></span>` : ""}<button class="lock" type="button" data-a="t-rot">Obróć</button><button class="lock" type="button" data-a="t-edit">Kształt i wielkość</button><button class="lock" type="button" data-a="t-copy">Powiel</button>${atT(T).length ? `<button class="lock" type="button" data-a="t-empty">Opróżnij</button>` : ""}${atT(T).length ? `<p class="mut sm">${atT(T).map(g => g.seat_no + ". " + esc(g.name) + (g.diet ? " (" + esc(g.diet) + ")" : "")).join(", ")}</p>` : ""}`
+        : `<span class="mut">${D.tables.length ? "Przeciągnij gościa na stół albo krzesło. Dotknij stołu, żeby go przesunąć lub zmienić." : "Dodaj pierwszy stół, potem przeciągaj na niego gości."}</span>`;
+    return `<div class="head"><h2>Stoły</h2><div class="row"><button class="btn" type="button" data-a="room">Wielkość sali</button>${D.guests.some(g => g.table_id) ? `<button class="btn" type="button" data-a="hall-xls">Pobierz listę</button>` : ""}<button class="btn pri" type="button" data-a="t-new">Dodaj stół</button></div></div>
+    <div id="seatw"><div class="hallw"><div class="tbar">${bar}</div><div class="hallb">${hallSvg()}<div class="zm"><button type="button" data-a="zoom" data-f=".75" aria-label="Przybliż">+</button><button type="button" data-a="zoom" data-f="1.33" aria-label="Oddal">−</button><button type="button" data-a="fit">Całość</button></div></div></div>
+    <aside class="trayw"><div class="th"><h3>Do posadzenia: ${un.length}</h3><span class="mut sm">Posadzeni: ${el.length - un.length} z ${el.length}, krzeseł: ${total}</span></div>${hasPre ? `<label class="ck"><input type="checkbox" id="spre"${pre ? " checked" : ""}>Pokaż też wstępną listę</label>` : ""}${un.length > 8 || q ? `<input id="sq" type="search" placeholder="Szukaj gościa" aria-label="Szukaj gościa do posadzenia" value="${esc(S.sq)}">` : ""}<div id="tray">${list || `<p class="mut">${q ? "Nikt nie pasuje." : D.guests.length ? "Wszyscy mają miejsce. Tu możesz upuścić kogoś, żeby zdjąć go ze stołu." : "Najpierw dodaj gości w zakładce Goście."}</p>`}</div><p class="lg sm"><span class="s1">Klaudia</span><span class="s2">Tomek</span><span class="s3">Wspólni znajomi</span></p></aside></div>`;
   },
   budzet() {
     const B = D.budget, sum = (l, f = cost) => l.reduce((a, b) => a + (f(b) || 0), 0), plan = sum(B), sure = sum(B.filter(b => b.locked)), paid = sum(B, b => +b.paid), lim = D.w.budget == null ? null : +D.w.budget, left = lim == null ? null : lim - plan, empty = B.filter(b => b.amount == null).length;
@@ -472,7 +617,7 @@ const V = {
     return `<div class="set"><section><h2>Ślub</h2><p>${D.w.guests_plan ? `Planujecie ${pl(D.w.guests_plan, "gościa", "gości", "gości")}. ` : ""}Zbiory: ${D.w.categories.map(esc).join(", ")}.</p><button class="btn" type="button" data-a="set">Zmień nazwę, datę, liczbę gości i zbiory</button></section>
     <section><h2>Kto może edytować</h2><ul class="list" style="width:100%">${D.people.map(p => `<li><button class="main" type="button" data-a="person" data-id="${p.user_id}"><b>${esc(p.name || p.email.split("@")[0])}</b><small>${esc(p.email)}, ${p.role === "goscie" ? "tylko goście" : "pełna edycja"}</small></button>${p.user_id === me ? `<span class="mut sm">to Ty</span>` : `<button class="lnk" type="button" data-a="kick" data-id="${p.user_id}">Usuń dostęp</button>`}</li>`).join("")}</ul>
     <p>Wyślij ten link osobie, z którą planujesz. Po założeniu konta będzie mogła zmieniać wszystko. ${D.w.is_public ? "Pozostali mogą tylko oglądać, bez listy gości, budżetu, kontaktów i notatek." : "Nikt inny nie widzi planu."}</p><input readonly id="inv" aria-label="Link zaproszenia" value="${esc(base + "#dolacz=" + D.w.invite_token)}"><div class="row"><button class="btn pri" type="button" data-a="copy" data-t="inv">Skopiuj link zaproszenia</button><button class="lnk" type="button" data-a="new-token" data-k="invite_token">Unieważnij i utwórz nowy</button></div>
-    <h3 style="margin-top:14px">Link tylko do gości</h3><p>Dla rodziców i innych osób, które mają dopisywać gości. Nie zobaczą budżetu ani notatek i nie zatwierdzą gości.</p><input readonly id="ginv" aria-label="Link tylko do gości" value="${esc(base + "#dolacz=" + D.w.guest_token)}"><div class="row"><button class="btn" type="button" data-a="copy" data-t="ginv">Skopiuj link do gości</button><button class="lnk" type="button" data-a="new-token" data-k="guest_token">Unieważnij i utwórz nowy</button></div></section>
+    <h3 style="margin-top:14px">Link tylko do gości</h3><p>Dla rodziców i innych osób, które mają dopisywać gości. Nie zobaczą budżetu, stołów ani notatek i nie zatwierdzą gości.</p><input readonly id="ginv" aria-label="Link tylko do gości" value="${esc(base + "#dolacz=" + D.w.guest_token)}"><div class="row"><button class="btn" type="button" data-a="copy" data-t="ginv">Skopiuj link do gości</button><button class="lnk" type="button" data-a="new-token" data-k="guest_token">Unieważnij i utwórz nowy</button></div></section>
     <section><h2>Kalendarz w telefonie</h2><p>Terminy ze strony mogą się same pokazywać w kalendarzu telefonu. Na iPhonie dotknij „Dodaj do iPhone’a”. W Kalendarzu Google otwórz na komputerze „Inne kalendarze”, „Z adresu URL” i wklej skopiowany adres.</p><input readonly id="ics" aria-label="Adres kalendarza" value="${esc(ics)}"><div class="row"><a class="btn" href="${esc(ics.replace(/^https?:/, "webcal:"))}">Dodaj do iPhone’a</a><button class="btn" type="button" data-a="copy" data-t="ics">Skopiuj adres kalendarza</button><button class="lnk" type="button" data-a="new-token" data-k="ics_token">Unieważnij i utwórz nowy</button></div><p class="mut sm">Kto ma ten adres, widzi terminy, więc nie publikuj go. Zmiany w Kalendarzu Google mogą pojawiać się z opóźnieniem do doby.</p></section>
     <section><h2>Claude</h2><p>Własny Claude może czytać i uzupełniać ten plan, np. wpisać listę gości z pliku. W Claude dodaj własne złącze (custom connector) i wklej ten adres. Niczego nie usunie, usuwa się tylko tutaj.</p><input readonly id="mcp" aria-label="Adres złącza dla Claude" value="${esc(base + "claude/" + D.w.claude_token)}"><div class="row"><button class="btn" type="button" data-a="copy" data-t="mcp">Skopiuj adres złącza</button><button class="lnk" type="button" data-a="new-token" data-k="claude_token">Unieważnij i utwórz nowy</button></div><p class="mut sm">Kto ma ten adres, widzi też listę gości i może ją zmieniać. Nie przekazuj go nikomu poza Wami.</p></section>
     <section><button class="btn" type="button" data-a="logout">Wyloguj</button></section></div>`;
@@ -489,6 +634,7 @@ function setForm() {
 }
 const Err = () => (S.err ? `<p class="err" role="alert">${esc(S.err)}</p>` : "") + (S.info ? `<p role="status">${esc(S.info)}</p>` : "");
 function render() {
+  const tr = $("#tray"), sc = tr && [tr.scrollLeft, tr.scrollTop];
   const a = document.activeElement, fid = a?.closest?.("#app") && a.id, pos = fid && a.selectionStart, em = $("#em")?.value;
   if (S.phase !== "ok") {
     topEl.innerHTML = nav.innerHTML = "";
@@ -504,6 +650,8 @@ function render() {
   topEl.innerHTML = head();
   nav.innerHTML = VIEWS.filter(v => S.edit || !PRIV.includes(v[0]) || (S.ge && v[0] === "goscie")).map(([k, n]) => `<a href="#${k}"${S.view === k ? ' aria-current="page"' : ""}>${n}</a>`).join("");
   app.innerHTML = (S.err ? Err() : "") + V[S.view]();
+  document.body.classList.toggle("tight", S.view === "stoly");
+  if (S.view === "stoly") { if (S.v) setView(); else fitView(); const n = $("#tray"); if (sc && n) [n.scrollLeft, n.scrollTop] = sc; }
   if (S.view === "inspiracje") {
     const b = D.boards.find(x => x.id === S.board); if (b) mountBoard(b);
     fitPins();
@@ -526,10 +674,10 @@ const go = v => { if (location.hash === "#" + v) route(); else location.hash = v
 const dl = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); };
 function csv() {
   const c = v => { v = String(v ?? ""); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }, y = v => v ? "tak" : "";
-  const L = [["Imię i nazwisko", "Zaproszenie", "Od kogo", "Zatwierdzony", "Odpowiedź", "Kto", "Dodane przez", "Stół", "Dieta", "Nocleg", "Transport", "Kontakt", "Notatki"], ...D.guests.map(g => [g.name, g.invite, g.side, y(g.confirmed), name(RSVP, g.rsvp), name(TYPES, typ(g)), who(g.added_by), g.seat, g.diet, y(g.lodging), y(g.transport), g.contact, g.notes])];
+  const L = [["Imię i nazwisko", "Zaproszenie", "Od kogo", "Zatwierdzony", "Odpowiedź", "Kto", "Dodane przez", "Stół", "Dieta", "Nocleg", "Transport", "Kontakt", "Notatki"], ...D.guests.map(g => [g.name, g.invite, g.side, y(g.confirmed), name(RSVP, g.rsvp), name(TYPES, typ(g)), who(g.added_by), tname(g), g.diet, y(g.lodging), y(g.transport), g.contact, g.notes])];
   dl(new Blob(["\ufeff" + L.map(r => r.map(c).join(";")).join("\r\n")], { type: "text/csv" }), "goscie.csv");
 }
-const EDIT = new Set(["ev-new", "ev", "ev-for", "prop", "prop-new", "guest", "guest-new", "pin", "pin-new", "board-new", "board-del", "set", "go-set", "del", "kick", "new-token", "csv", "bud", "bud-new", "bud-start", "limit", "lock", "unlock", "guest-paste", "grp-add", "grp-ok", "ok-all", "xlsx", "inv-copy", "inv-text", "person"]);
+const EDIT = new Set(["ev-new", "ev", "ev-for", "prop", "prop-new", "guest", "guest-new", "pin", "pin-new", "board-new", "board-del", "set", "go-set", "del", "kick", "new-token", "csv", "bud", "bud-new", "bud-start", "limit", "lock", "unlock", "guest-paste", "grp-add", "grp-ok", "ok-all", "t-new", "t-edit", "t-seats", "t-rot", "t-copy", "t-empty", "unseat", "room", "hall-xls", "xlsx", "inv-copy", "inv-text", "person"]);
 const grp = g => g.invite ? D.guests.filter(x => x.invite === g.invite && x.confirmed === g.confirmed) : [g];
 async function confirmAll(l) { const r = await ask(sb.from(TBL.guests).update({ confirmed: true }).in("id", l.map(g => g.id)).select()); for (const x of r) D.guests[D.guests.findIndex(g => g.id === x.id)] = x; render(); toast("Zatwierdzono: " + pl(r.length, "osoba", "osoby", "osób")); }
 const GUEST = new Set(["guest", "guest-new", "guest-paste", "grp-add", "csv", "row-add", "inv-next", "del"]); // dozwolone też z dostępem „tylko goście”
@@ -552,6 +700,13 @@ const A = {
   bud: b => budgetForm(D.budget.find(x => x.id === b.dataset.id)), "bud-new": () => budgetForm(), limit: limitForm, lock: b => lock(D.budget.find(x => x.id === b.dataset.id)),
   unlock: async b => { if (!twice(b, "Odblokować?")) return; await save("budget", { locked: false }, b.dataset.id); render(); toast("Odblokowane, możesz zmieniać"); },
   "bud-start": async b => { b.disabled = true; try { D.budget.push(...await ask(sb.from(TBL.budget).insert(START.map(([name, category]) => ({ name, category: D.w.categories.includes(category) ? category : "", wesele_id: D.w.id }))).select())); } finally { b.disabled = false; } render(); },
+  "t-new": () => tableForm(), "t-edit": () => tableForm(D.tables.find(t => t.id === S.sel)), room: roomForm, "hall-xls": hallXls,
+  "t-preset": b => { const [, sh, w, h, n, one, nm] = PRESET[b.dataset.i]; $("#f_shape").value = sh; $("#f_w").value = w; $("#f_h").value = h; $("#f_seats").value = n; $("#f_one_side").checked = !!one; $("#f_name").value = nm || ""; dimLabels(); document.querySelectorAll("[data-a=t-preset]").forEach(x => x.classList.toggle("on", x === b)); },
+  "t-seats": async b => { const t = D.tables.find(t => t.id === S.sel), n = Math.min(60, Math.max(1, t.seats + +b.dataset.n)); if (n === t.seats) return; if (at(t, t.seats) && n < t.seats && !twice(b, "Zdjąć?")) return toast(at(t, t.seats).name + " straci miejsce. Kliknij jeszcze raz."); await save("tables", { seats: n }, t.id); syncSeats(t.id, n); render(); },
+  "t-rot": async () => { const t = D.tables.find(t => t.id === S.sel); await save("tables", { rot: (t.rot + (t.shape === "okragly" ? 15 : 45)) % 360 }, t.id); render(); },
+  "t-copy": async () => { const { shape, w, h, seats, one_side, rot } = D.tables.find(t => t.id === S.sel), o = { shape, w, h, seats, one_side, rot }, nr = Math.max(0, ...D.tables.map(x => +(x.name.match(/^Stół (\d+)$/) || [])[1] || 0)) + 1; S.sel = (await save("tables", { ...o, name: shape === "strefa" ? "Parkiet" : "Stół " + nr, ...freeSpot(o) })).id; S.v = null; render(); },
+  "t-empty": b => { if (twice(b, "Na pewno?")) return seat(atT(D.tables.find(t => t.id === S.sel)).map(g => g.id), null, null); },
+  unseat: () => seat(S.pick, null, null), nopick: () => { S.pick = null; render(); }, zoom: b => zoom(+b.dataset.f), fit: fitView,
   gv: b => { S.gv = b.dataset.c; S.q = ""; render(); }, who: b => { S.who = b.dataset.c; render(); },
   "row-add": () => { $("#rows").insertAdjacentHTML("beforeend", rowHtml()); $("#rows").lastElementChild.querySelector("input").focus(); },
   "inv-next": () => submit(o => inviteForm({ side: o.side })),
@@ -589,9 +744,10 @@ document.addEventListener("change", async e => {
   try { await save(k, row, id); } catch (x) { toast(msg(x)); } render();
   if (dlg.open && d.done) e.target.closest("li").classList.toggle("done", e.target.checked);
 });
-document.addEventListener("input", e => { if (e.target.id === "q") { S.q = e.target.value; render(); } });
+document.addEventListener("change", e => { if (e.target.id === "f_shape") dimLabels(); if (e.target.id === "spre") { S.pre = e.target.checked; render(); } });
+document.addEventListener("input", e => { if (e.target.id === "sq") { S.sq = e.target.value; render(); } if (e.target.id === "q") { S.q = e.target.value; render(); } });
 addEventListener("hashchange", route);
-let rw = innerWidth; addEventListener("resize", () => { if (innerWidth !== rw) { rw = innerWidth; if (S.phase === "ok") { topEl.innerHTML = head(); fitPins(); } } });
+let rw = innerWidth; addEventListener("resize", () => { if (innerWidth !== rw) { rw = innerWidth; if (S.view === "stoly") setView(); if (S.phase === "ok") { topEl.innerHTML = head(); fitPins(); } } });
 
 route();
 sb.auth.onAuthStateChange((ev, s) => {
