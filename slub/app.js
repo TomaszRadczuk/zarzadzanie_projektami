@@ -40,7 +40,7 @@ const ask = async p => { const { data, error } = await p; if (error) throw error
 
 // ---------- stan ----------
 const D = { w: null, props: [], events: [], guests: [], boards: [], pins: [], people: [] };
-const S = { user: null, phase: "load", err: "", info: "", view: "start", cat: "", sort: "", rsvp: "", q: "", month: today().slice(0, 7), day: today(), board: "", pcat: "", admin: false, edit: false };
+const S = { user: null, phase: "load", err: "", info: "", view: "start", cat: "", sort: "", rsvp: "", q: "", month: today().slice(0, 7), day: today(), board: null, pcat: "", admin: false, edit: false };
 const signed = {};
 const byProp = id => D.props.find(p => p.id === id);
 const evs = () => [...D.events].sort((a, b) => (a.day + (a.start || "")).localeCompare(b.day + (b.start || "")));
@@ -251,7 +251,7 @@ const boardEl = {};
 async function mountBoard(b) {
   const host = $("#board"); if (!host) return;
   if (boardEl[b.id]) return host.replaceChildren(boardEl[b.id]);
-  const box = boardEl[b.id] = document.createElement("div"), w = Math.min(1100, host.clientWidth);
+  const box = boardEl[b.id] = document.createElement("div"), w = Math.min(1100, host.clientWidth) - 24;
   box.innerHTML = `<a data-pin-do="${new URL(b.url).pathname.split("/").filter(Boolean).length > 1 ? "embedBoard" : "embedUser"}" data-pin-board-width="${w}" data-pin-scale-height="620" data-pin-scale-width="${w < 500 ? 105 : 150}" href="${esc(b.url)}">Otwórz tablicę w Pintereście</a>`;
   host.replaceChildren(box);
   // pinit.js przy pierwszym wczytaniu sam zamienia linki na stronie; potem trzeba go wywołać
@@ -260,20 +260,25 @@ async function mountBoard(b) {
 }
 
 // ---------- widoki ----------
-function ribbon() {
-  const w = D.w.day; if (!w) return !S.edit ? "" : `<p style="margin-top:16px"><button class="btn" data-a="go-set" type="button">Ustaw datę ślubu</button></p>`;
-  const t = today(), n = diff(t, w); if (n <= 0) return "";
-  const W = Math.min(1180, innerWidth) - 40, at = d => diff(t, d) / n * 96 + 1.5, gap = 2600 / W, g = [];
-  for (const e of evs()) if (e.day >= t && e.day <= w && !e.done) { const x = at(e.day), l = g.at(-1); l && x - l.x < gap ? l.e.push(e) : g.push({ x, e: [e] }); }
-  const months = []; const d = dt(t); d.setDate(1); d.setMonth(d.getMonth() + 1);
-  for (; ymd(d) <= w; d.setMonth(d.getMonth() + 1)) months.push(ymd(d));
-  const step = Math.max(1, Math.ceil(months.length / Math.floor(W / 62)));
-  return `<div class="rib"><div class="band"></div>${months.filter((_, i) => i % step === 0).filter(m => at(m) < 100 - 5000 / W).map(m => `<span class="mo" style="left:${at(m)}%">${dt(m).toLocaleDateString("pl-PL", { month: "short" })}${m.slice(5, 7) === "01" ? " " + m.slice(0, 4) : ""}</span>`).join("")}
-  ${g.map(x => `<button class="ev${x.e.length > 1 ? " many" : ""}" type="button" style="left:${x.x}%" data-a="day" data-d="${x.e[0].day}" title="${esc(x.e.map(e => short(e.day) + " " + e.title).join("\n"))}" aria-label="${esc(x.e.map(e => short(e.day) + " " + e.title).join(", "))}"><i>${x.e.length > 1 ? x.e.length : ""}</i></button>`).join("")}</div>`;
+const SPRAY = `<svg class="spray" viewBox="0 0 320 260" aria-hidden="true"><g fill="none" stroke="#98a05a" stroke-width="2.4" stroke-linecap="round"><path d="M312 22C238 30 150 74 36 208"/><path d="M226 57C222 84 226 98 224 112"/><path d="M150 107C152 130 146 142 148 156"/><path d="M262 38C276 52 280 60 282 74"/></g><g transform="translate(292 26) rotate(-150)"><path d="M0 0C16 -19 43 -17 62 0C43 13 16 15 0 0Z" fill="#98a05a"/><path d="M2 0H51" stroke="#5b1027" stroke-width="1.3" fill="none"/></g><g transform="translate(244 47) rotate(-168)"><path d="M0 0C18 -22 52 -20 74 0C52 16 18 18 0 0Z" fill="#7f8746"/><path d="M2 0H61" stroke="#5b1027" stroke-width="1.3" fill="none"/></g><g transform="translate(196 76) rotate(-150)"><path d="M0 0C19 -23 53 -21 76 0C53 16 19 18 0 0Z" fill="#98a05a"/><path d="M2 0H62" stroke="#5b1027" stroke-width="1.3" fill="none"/></g><g transform="translate(196 78) rotate(92)"><path d="M0 0C15 -18 42 -16 60 0C42 13 15 14 0 0Z" fill="#7f8746"/><path d="M2 0H49" stroke="#5b1027" stroke-width="1.3" fill="none"/></g><g transform="translate(150 107) rotate(-160)"><path d="M0 0C18 -22 50 -19 72 0C50 15 18 17 0 0Z" fill="#98a05a"/><path d="M2 0H59" stroke="#5b1027" stroke-width="1.3" fill="none"/></g><g transform="translate(116 136) rotate(-138)"><path d="M0 0C16 -20 46 -18 66 0C46 14 16 16 0 0Z" fill="#7f8746"/><path d="M2 0H54" stroke="#5b1027" stroke-width="1.3" fill="none"/></g><g transform="translate(112 140) rotate(84)"><path d="M0 0C16 -19 45 -17 64 0C45 13 16 15 0 0Z" fill="#98a05a"/><path d="M2 0H52" stroke="#5b1027" stroke-width="1.3" fill="none"/></g><g transform="translate(76 170) rotate(-172)"><path d="M0 0C15 -18 42 -16 60 0C42 13 15 14 0 0Z" fill="#98a05a"/><path d="M2 0H49" stroke="#5b1027" stroke-width="1.3" fill="none"/></g><g transform="translate(66 180) rotate(72)"><path d="M0 0C13 -16 36 -14 52 0C36 11 13 12 0 0Z" fill="#7f8746"/><path d="M2 0H43" stroke="#5b1027" stroke-width="1.3" fill="none"/></g><g transform="translate(36 208) rotate(128)"><path d="M0 0C12 -15 35 -14 50 0C35 10 12 12 0 0Z" fill="#98a05a"/><path d="M2 0H41" stroke="#5b1027" stroke-width="1.3" fill="none"/></g><g transform="translate(224 110) rotate(-4) scale(1)"><path d="M0 0C-13 9-19 27-25 49Q-15 41-9 52Q0 40 9 52Q15 41 25 49C19 27 13 9 0 0Z" fill="#edc6bd"/><path d="M0 6V38M-4 9Q-13 24-15 39M4 9Q13 24 15 39" stroke="#a8485a" stroke-width="1.3" fill="none"/><path d="M-3 50V62M3 50V64" stroke="#ffd58a" stroke-width="1.6"/><path d="M-9 4Q0-9 9 4Q0 9-9 4Z" fill="#7f8746"/></g><g transform="translate(148 154) rotate(6) scale(0.9)"><path d="M0 0C-13 9-19 27-25 49Q-15 41-9 52Q0 40 9 52Q15 41 25 49C19 27 13 9 0 0Z" fill="#edc6bd"/><path d="M0 6V38M-4 9Q-13 24-15 39M4 9Q13 24 15 39" stroke="#a8485a" stroke-width="1.3" fill="none"/><path d="M-3 50V62M3 50V64" stroke="#ffd58a" stroke-width="1.6"/><path d="M-9 4Q0-9 9 4Q0 9-9 4Z" fill="#7f8746"/></g><g transform="translate(282 72) rotate(-12) scale(0.8)"><path d="M0 0C-13 9-19 27-25 49Q-15 41-9 52Q0 40 9 52Q15 41 25 49C19 27 13 9 0 0Z" fill="#edc6bd"/><path d="M0 6V38M-4 9Q-13 24-15 39M4 9Q13 24 15 39" stroke="#a8485a" stroke-width="1.3" fill="none"/><path d="M-3 50V62M3 50V64" stroke="#ffd58a" stroke-width="1.6"/><path d="M-9 4Q0-9 9 4Q0 9-9 4Z" fill="#7f8746"/></g></svg>`;
+function ribbon() { // girlanda: żarówki to terminy między dziś a dniem ślubu
+  const W = Math.min(1180, innerWidth) - 40, sw = W > 700 ? 4 : 2, yAt = x => { const t = x / 100 * sw % 1; return 6 + 4 * t * (1 - t) * 30; };
+  let path = "M0 6"; for (let i = 0; i < sw; i++) path += `Q${(i + .5) * 100 / sw} 66 ${(i + 1) * 100 / sw} 6`;
+  const w = D.w.day, t = today(), n = w ? diff(t, w) : 0, g = [], months = [], at = d => diff(t, d) / n * 95 + 2.5, gap = 2800 / W;
+  if (n > 0) {
+    for (const e of evs()) if (e.day >= t && e.day <= w && !e.done) { const x = at(e.day), l = g.at(-1); l && x - l.x < gap ? l.e.push(e) : g.push({ x, e: [e] }); }
+    const d = dt(t); d.setDate(1); d.setMonth(d.getMonth() + 1);
+    for (; ymd(d) <= w; d.setMonth(d.getMonth() + 1)) months.push(ymd(d));
+  }
+  const step = Math.max(1, Math.ceil(months.length / Math.floor(W / 62))), leds = Array.from({ length: sw * 9 }, (_, i) => (i + .5) * 100 / (sw * 9)).filter(x => !g.some(b => Math.abs(b.x - x) < 1600 / W));
+  const txt = x => esc(x.e.map(e => short(e.day) + " " + e.title).join(", "));
+  return `<div class="rib"${n > 0 ? "" : ' style="height:56px"'}><svg viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true"><path d="${path}"/></svg>${leds.map(x => `<span class="led" style="left:${x}%;top:${yAt(x)}px"></span>`).join("")}
+  ${months.filter((_, i) => i % step === 0).filter(m => at(m) < 100 - 6500 / W).map(m => `<span class="mo" style="left:${at(m)}%">${dt(m).toLocaleDateString("pl-PL", { month: "short" })}${m.slice(5, 7) === "01" ? " " + m.slice(0, 4) : ""}</span>`).join("")}${n > 0 ? `<span class="mo" style="right:0"><b>ślub</b></span>` : ""}
+  ${g.map(x => `<button class="ev${x.e.length > 1 ? " many" : ""}" type="button" style="left:${x.x}%;top:${yAt(x.x)}px" data-a="day" data-d="${x.e[0].day}" title="${txt(x)}" aria-label="${txt(x)}"><i>${x.e.length > 1 ? x.e.length : ""}</i></button>`).join("")}</div>${!w && S.edit ? `<p style="margin-top:14px"><button class="btn" data-a="go-set" type="button">Ustaw datę ślubu</button></p>` : ""}`;
 }
 function head() {
   const n = D.w.day ? diff(today(), D.w.day) : null;
-  return `<div class="brand"><div><h1>${esc(D.w.name)}</h1><p class="mut">${D.w.day ? `${long(D.w.day)}${n > 0 ? `, ${n === 1 ? "to już jutro" : "za\u00a0" + pl(n, "dzień", "dni", "dni").replace(" ", "\u00a0")}` : n === 0 ? ", to dziś" : ""}` : "Data jeszcze nieustalona"}</p></div>${S.edit ? `<a class="btn gear" href="#ustawienia">Ustawienia</a>` : `<a class="lnk gear" href="#edycja">Edytuj</a>`}</div>${["start", "kalendarz"].includes(S.view) ? ribbon() : ""}`;
+  return `${SPRAY}<div class="brand"><div><h1>${esc(D.w.name)}</h1><p class="mut">${D.w.day ? `${long(D.w.day)}${n > 0 ? `, ${n === 1 ? "to już jutro" : "za\u00a0" + pl(n, "dzień", "dni", "dni").replace(" ", "\u00a0")}` : n === 0 ? ", to dziś" : ""}` : "Data jeszcze nieustalona"}</p></div>${S.edit ? `<a class="btn gear" href="#ustawienia">Ustawienia</a>` : `<a class="lnk gear" href="#edycja">Edytuj</a>`}</div>${["start", "kalendarz"].includes(S.view) ? ribbon() : ""}`;
 }
 const V = {
   start() {
@@ -317,6 +322,7 @@ const V = {
     ${S.edit ? `<p class="sm" style="margin-top:20px"><a href="#ustawienia">Pokaż te terminy w kalendarzu telefonu</a></p>` : ""}</aside></div>`;
   },
   inspiracje() {
+    if (S.board === null) S.board = D.pins.length ? "" : D.boards[0]?.id || "";
     const b = D.boards.find(x => x.id === S.board), used = D.w.categories.filter(c => D.pins.some(p => p.category === c));
     const l = [...D.pins].reverse().filter(p => !S.pcat || p.category === S.pcat);
     const card = p => {
@@ -326,7 +332,7 @@ const V = {
     return `<div class="head"><h2>Inspiracje</h2><div class="row"><button class="btn" type="button" data-a="board-new">Połącz Pinterest</button><button class="btn pri" type="button" data-a="pin-new">Dodaj inspirację</button></div></div>
     <div class="chips"><button type="button" data-a="board" data-id="" aria-pressed="${!b}">Nasza tablica</button>${D.boards.map(x => `<button type="button" data-a="board" data-id="${x.id}" aria-pressed="${b === x}">Pinterest: ${esc(x.title)}</button>`).join("")}</div>
     ${b ? `<div id="board"></div><div class="row"><a class="btn" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">Otwórz w Pintereście</a><button class="btn red" type="button" data-a="board-del" data-id="${b.id}">Odłącz tablicę</button></div><p class="mut sm ed" style="margin-top:10px">Nowe piny dodawaj w Pintereście, tablica pokaże do 50 pinów. Jeśli nic się nie wyświetla, sprawdź, czy tablica nie jest ukryta i czy przeglądarka nie blokuje Pinteresta.</p>`
-        : `${used.length > 1 ? `<div class="chips"><button type="button" data-a="pcat" data-c="" aria-pressed="${!S.pcat}">Wszystkie</button>${used.map(c => `<button type="button" data-a="pcat" data-c="${esc(c)}" aria-pressed="${S.pcat === c}">${esc(c)}</button>`).join("")}</div>` : ""}${l.length ? `<div class="pins">${l.map(card).join("")}</div>` : `<div class="empty"><p>Połącz tablicę z Pinteresta, a jej piny pojawią się tutaj. Możesz też dodawać własne zdjęcia i pojedyncze piny, i przypinać je do propozycji.</p><button class="btn pri" type="button" data-a="board-new">Połącz Pinterest</button></div>`}`}`;
+        : `${used.length > 1 ? `<div class="chips"><button type="button" data-a="pcat" data-c="" aria-pressed="${!S.pcat}">Wszystkie</button>${used.map(c => `<button type="button" data-a="pcat" data-c="${esc(c)}" aria-pressed="${S.pcat === c}">${esc(c)}</button>`).join("")}</div>` : ""}${l.length ? `<div class="pins">${l.map(card).join("")}</div>` : `<div class="empty">${S.edit ? `<p>Tu trafią Wasze własne zdjęcia i pojedyncze piny. Każdy możesz przypisać do propozycji.</p><button class="btn pri" type="button" data-a="pin-new">Dodaj inspirację</button>` : `<p>Nie ma tu jeszcze zdjęć.</p>`}</div>`}`}`;
   },
   goscie() {
     const G = D.guests, n = r => G.filter(g => g.rsvp === r).length, live = G.filter(g => g.rsvp !== "nie"), q = S.q.toLowerCase();

@@ -1,11 +1,14 @@
-/* Chabry i maki: chabrowy atrament, makowa wstążka od dziś do dnia ślubu. Brygada 1918 + Lato – oba kroje polskie. */
+/* Wg tablicy „Weddingboard”: bordowy aksamit, oliwkowe liście, pudrowe kwiaty, girlanda światełek zamiast osi czasu.
+   Pinyon Script (tylko nazwa), Brygada 1918, Lato. */
+@font-face{font-family:Pinyon;font-display:swap;src:url(lib/pinyon-script-latin-ext-400-normal.woff2) format("woff2");unicode-range:U+0100-02FF,U+1E00-1EFF}
+@font-face{font-family:Pinyon;font-display:swap;src:url(lib/pinyon-script-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}
 @font-face{font-family:Brygada;font-weight:600;font-display:swap;src:url(lib/brygada-1918-latin-ext-600-normal.woff2) format("woff2");unicode-range:U+0100-02FF,U+1E00-1EFF,U+20A0-20CF}
 @font-face{font-family:Brygada;font-weight:600;font-display:swap;src:url(lib/brygada-1918-latin-600-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}
 @font-face{font-family:Lato;font-weight:400;font-display:swap;src:url(lib/lato-latin-ext-400-normal.woff2) format("woff2");unicode-range:U+0100-02FF,U+1E00-1EFF,U+20A0-20CF}
 @font-face{font-family:Lato;font-weight:400;font-display:swap;src:url(lib/lato-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}
 @font-face{font-family:Lato;font-weight:700;font-display:swap;src:url(lib/lato-latin-ext-700-normal.woff2) format("woff2");unicode-range:U+0100-02FF,U+1E00-1EFF,U+20A0-20CF}
 @font-face{font-family:Lato;font-weight:700;font-display:swap;src:url(lib/lato-latin-700-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}
-:root{color-scheme:light dark;--bg:light-dark(#fff,#141a2e);--ink:light-dark(#18244f,#e8ecfa);--mut:light-dark(#5a6590,#a3add0);--line:light-dark(#d5dcf0,#313b60);--soft:light-dark(#eef2fc,#1e2643);--blue:light-dark(#3450b5,#9db1ff);--onblue:light-dark(#fff,#141a2e);--red:light-dark(#cf3527,#ff7f6e);--rye:light-dark(#f6e7ae,#55491f);--leaf:light-dark(#d9ecd9,#244a35);--pad:max(16px,4vw)}
+:root{color-scheme:light dark;--bg:light-dark(#fdf9f8,#1d0b12);--ink:light-dark(#36121d,#f6e6e3);--mut:light-dark(#7b5560,#cba4a6);--line:light-dark(#ead6d3,#4b2632);--soft:light-dark(#f6e9e6,#2f1520);--blue:light-dark(#7a1733,#f0b6ae);--onblue:light-dark(#fff,#2a0b15);--red:light-dark(#b3261e,#ff9180);--rye:light-dark(#f8dcc4,#63401f);--leaf:light-dark(#dfe5c6,#434a22);--wine:light-dark(#5b1027,#420c1c);--deep:light-dark(#470a1d,#330815);--blush:#edc6bd;--olive:#98a05a;--candle:#ffd58a;--pad:max(16px,4vw)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Lato,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -20,23 +23,33 @@ main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 40px}
 .lnk{border:0;background:none;padding:10px 0;min-height:44px;color:var(--blue);text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left}
 .head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-bottom:16px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-/* góra */
-#top{max-width:1180px;margin:0 auto;padding:18px var(--pad) 0}
-.brand{display:flex;justify-content:space-between;gap:12px;align-items:start}
-.brand p{margin-top:4px}
-.gear{flex:none}
-/* wstążka */
-.rib{position:relative;height:74px;margin:22px 0 4px}
-.rib .band{position:absolute;inset:0 0 auto;height:26px;background:var(--red);clip-path:polygon(0 0,100% 0,calc(100% - 15px) 50%,100% 100%,0 100%)}
-.rib .ev{position:absolute;top:-9px;width:44px;height:44px;margin-left:-22px;border:0;background:none;cursor:pointer;display:grid;place-items:center}
-.rib .ev i{display:grid;place-items:center;min-width:16px;height:16px;border-radius:9px;background:var(--bg);color:var(--ink);font:700 12px/1 Lato,sans-serif}
-.rib .ev.many i{min-width:20px;height:20px;border-radius:10px}
-.rib .mo{position:absolute;top:32px;font-size:13px;color:var(--mut);border-left:1.5px solid var(--line);padding:4px 0 0 5px;white-space:nowrap}
+/* góra: aksamit z gałązkami */
+#top{--side:max(var(--pad),calc((100vw - 1180px)/2 + var(--pad)));position:relative;overflow:hidden;background:var(--wine);color:#fff;padding:20px var(--side) 22px}
+#top:empty{display:none}
+#top .spray{position:absolute;right:-12px;top:66px;width:112px;pointer-events:none}
+.brand{position:relative;display:flex;justify-content:space-between;gap:12px;align-items:start}
+.brand h1,.login h1{font:400 clamp(44px,9vw,76px)/1.15 Pinyon,cursive;color:var(--blush);text-wrap:balance;overflow-wrap:anywhere;padding-right:6px}
+.login h1{color:var(--blue)}
+.brand p{margin-top:2px;color:#fff}
+.brand .gear{flex:none;border-color:var(--blush);color:var(--blush)}
+#top>p{position:relative}#top>p .btn{background:var(--blush);border-color:var(--blush);color:#470a1d}
+@media(min-width:860px){#top .spray{width:235px;right:calc(var(--side) + 150px);top:-26px}}
+/* girlanda światełek: od dziś do ślubu */
+.rib{position:relative;height:88px;margin:20px 0 0}
+.rib svg{position:absolute;inset:0;width:100%;height:56px;overflow:visible}
+.rib path{fill:none;stroke:var(--blush);stroke-width:1.5;vector-effect:non-scaling-stroke;opacity:.75}
+.rib .led{position:absolute;width:5px;height:5px;margin:1px 0 0 -2.5px;border-radius:50%;background:var(--candle);opacity:.55}
+.rib .ev{position:absolute;width:44px;height:44px;margin:-12px 0 0 -22px;border:0;background:none;cursor:pointer;display:grid;place-items:center}
+.rib .ev i{position:relative;display:grid;place-items:center;width:18px;height:22px;border-radius:50% 50% 50% 50%/42% 42% 58% 58%;background:var(--candle);color:#470a1d;font:700 12px/1 Lato,sans-serif;box-shadow:0 0 6px 1px #ffd58acc,0 0 26px 9px #ffb84d73}
+.rib .ev i::before{content:"";position:absolute;top:-5px;width:8px;height:6px;border-radius:2px 2px 0 0;background:var(--olive)}
+.rib .ev.many i{width:22px;height:26px}
+.rib .mo{position:absolute;top:62px;font-size:13px;color:var(--blush);white-space:nowrap}
 /* nawigacja */
-#nav{position:sticky;z-index:5;top:0;background:var(--bg);border-bottom:1px solid var(--line);display:flex;justify-content:center;padding-top:env(safe-area-inset-top)}
+#nav{position:sticky;z-index:5;top:0;background:var(--deep);display:flex;justify-content:center;padding-top:env(safe-area-inset-top)}
 #nav:empty{display:none}
-#nav a{flex:1;max-width:150px;min-height:52px;display:grid;place-items:center;text-decoration:none;color:var(--mut);font-size:13px;border-bottom:4px solid transparent}
-#nav a[aria-current]{color:var(--ink);font-weight:700;border-color:var(--red)}
+#nav a{flex:1;max-width:150px;min-height:52px;display:grid;place-items:center;text-decoration:none;color:var(--blush);font-size:13px;border-bottom:4px solid transparent}
+#nav a[aria-current]{color:#fff;font-weight:700;border-color:var(--candle)}
+#nav a:focus-visible,#top :focus-visible{outline-color:var(--candle);outline-offset:-3px}
 /* start */
 .start{display:grid;gap:34px}
 @media(min-width:860px){.start{grid-template-columns:1.1fr 1fr;gap:48px}#nav a{font-size:15px}}
@@ -52,7 +65,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue);flex:none;m
 /* filtry */
 .chips{display:flex;gap:8px;overflow-x:auto;margin:0 calc(-1*var(--pad)) 18px;padding:3px var(--pad);scrollbar-width:none}
 .chips button{flex:none;min-height:42px;border:1px solid var(--line);border-radius:21px;background:none;padding:6px 14px;cursor:pointer}
-.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chips button[aria-pressed=true]{background:var(--blue);color:var(--onblue);border-color:var(--blue)}
 /* propozycje */
 .cat{margin-bottom:32px}.cat>h2{margin-bottom:8px}
 .pr{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:84px 1fr;gap:4px 14px;align-items:start}
@@ -72,7 +85,7 @@ select.st{min-height:40px;width:auto;border-radius:20px;border:1px solid var(--l
 .day{border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:none;min-height:56px;padding:5px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px;overflow:hidden}
 .day.off{color:var(--mut);background:var(--soft)}.day.tod .n{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:3px;font-weight:700}
 .day[aria-pressed=true]{box-shadow:inset 0 0 0 2.5px var(--blue)}
-.day.wed{background:var(--red);color:light-dark(#fff,#141a2e)}
+.day.wed{background:var(--wine);color:#fff}
 .day .t{font-size:13px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--soft);color:var(--ink);padding:1px 5px;border-radius:3px}
 .day .t.platnosc{background:var(--rye)}.day .dots{display:none;gap:3px;flex-wrap:wrap}.day .dots i{width:8px;height:8px;border-radius:50%;background:var(--blue)}
 @media(min-width:700px){.day{min-height:104px}}
@@ -89,10 +102,10 @@ select.st{min-height:40px;width:auto;border-radius:20px;border:1px solid var(--l
 .search{width:100%;max-width:340px}
 .inv{margin-top:20px}.inv h3{margin-bottom:4px}
 /* formularz */
-input:not([type=checkbox]),select,textarea{width:100%;min-height:46px;border:1px solid light-dark(#98a4cc,#56628e);border-radius:6px;background:var(--bg);padding:8px 10px;font-size:16px}
+input:not([type=checkbox]),select,textarea{width:100%;min-height:46px;border:1px solid light-dark(#bd979c,#7d4d5a);border-radius:6px;background:var(--bg);padding:8px 10px;font-size:16px}
 textarea{min-height:84px;resize:vertical}
 dialog{border:0;padding:0;width:min(620px,100vw);max-width:none;max-height:92dvh;background:var(--bg);color:var(--ink);border-radius:10px;overflow:auto;overscroll-behavior:contain}
-dialog::backdrop{background:#0c1330a0}
+dialog::backdrop{background:#24060fb0}
 @media(max-width:640px){dialog{margin:auto 0 0;border-radius:14px 14px 0 0}}
 .form{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:20px 20px 0}
 .form h2,.form .w{grid-column:1/-1}
@@ -112,4 +125,4 @@ dialog::backdrop{background:#0c1330a0}
 .view .ed,.view :is([data-a=ev-new],[data-a=prop-new],[data-a=pin-new],[data-a=board-new],[data-a=board-del]),.view input[data-done]{display:none}
 .view :is([data-a=ev],[data-a=prop],[data-a=pin]){cursor:default}
 select.st:disabled{opacity:1;appearance:none;color:var(--ink);padding:4px 14px}
-a.gear.lnk{padding:8px 0}
+a.gear.lnk{padding:8px 0;color:var(--blush)}
