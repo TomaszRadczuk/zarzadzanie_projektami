@@ -66,7 +66,7 @@ Osobna strona pod adresem `<adres strony>/slub/`: propozycje, kalendarz, inspira
 Korzysta z tego samego logowania, ale ma własne tabele (`wesele_*`) – edytuje je tylko administrator i osoby zaproszone linkiem.
 Pozostali oglądają plan bez logowania (bez listy gości, budżetu, kontaktów i notatek); podgląd można wyłączyć w Ustawieniach.
 
-1. Uruchom po kolei `002_slub.sql`, `003_slub_kategorie_terminow.sql`, `004_slub_claude.sql` i `005_slub_budzet.sql` z `supabase/migrations/` w Supabase → SQL Editor.
+1. Uruchom po kolei `002_slub.sql`, `003_slub_kategorie_terminow.sql`, `004_slub_claude.sql`, `005_slub_budzet.sql` i `006_slub_goscie.sql` z `supabase/migrations/` w Supabase → SQL Editor.
 2. Wejdź na `/slub/`, zaloguj się jako administrator i utwórz plan.
 3. **Ustawienia → Skopiuj link zaproszenia** i wyślij go drugiej osobie.
 
