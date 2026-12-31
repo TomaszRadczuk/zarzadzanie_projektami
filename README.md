@@ -60,6 +60,17 @@ Wejdź na stronę → wpisz swój e-mail i hasło → **Załóż konto z hasłem
 - Zmiany w bazie: nowe pliki w `supabase/migrations/` o kolejnych numerach (`002_...sql`). Każdy uruchamia się raz w SQL Editorze, w kolejności numerów.
 - Nowe projekty dodawane przez Claude: `supabase/seed/<projekt>.sql` + rzuty w `plans/<projekt>/`.
 
+## Ślub i wesele (`/slub/`)
+
+Osobna, prywatna strona pod adresem `<adres strony>/slub/`: propozycje, kalendarz, inspiracje z Pinteresta, goście.
+Korzysta z tego samego logowania, ale ma własne tabele (`wesele_*`) – wykonawcy i klienci ich nie widzą.
+
+1. Uruchom raz `supabase/migrations/002_slub.sql` w Supabase → SQL Editor.
+2. Wejdź na `/slub/`, zaloguj się jako administrator i utwórz plan.
+3. **Ustawienia → Skopiuj link zaproszenia** i wyślij go drugiej osobie.
+
+`netlify/functions/slub-kalendarz.mjs` podaje terminy dla kalendarza w telefonie, `slub-pin.mjs` rozwija krótkie linki pin.it.
+
 ## Struktura
 
 ```

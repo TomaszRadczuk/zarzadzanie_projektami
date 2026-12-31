@@ -13,3 +13,12 @@
   for = "/app.js"
   [headers.values]
     Cache-Control = "no-cache"
+
+[functions]
+  directory = "netlify/functions"
+
+[[headers]]
+  for = "/slub/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+    X-Robots-Tag = "noindex, nofollow"
