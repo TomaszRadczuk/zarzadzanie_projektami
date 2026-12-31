@@ -276,7 +276,26 @@ function ribbon() { // girlanda: żarówki to terminy między dziś a dniem ślu
   ${months.filter((_, i) => i % step === 0).filter(m => at(m) < 100 - 6500 / W).map(m => `<span class="mo" style="left:${at(m)}%">${dt(m).toLocaleDateString("pl-PL", { month: "short" })}${m.slice(5, 7) === "01" ? " " + m.slice(0, 4) : ""}</span>`).join("")}${n > 0 ? `<span class="mo" style="right:0"><b>ślub</b></span>` : ""}
   ${g.map(x => `<button class="ev${x.e.length > 1 ? " many" : ""}" type="button" style="left:${x.x}%;top:${yAt(x.x)}px" data-a="day" data-d="${x.e[0].day}" title="${txt(x)}" aria-label="${txt(x)}"><i>${x.e.length > 1 ? x.e.length : ""}</i></button>`).join("")}</div>${!w && S.edit ? `<p style="margin-top:14px"><button class="btn" data-a="go-set" type="button">Ustaw datę ślubu</button></p>` : ""}`;
 }
+// podgląd propozycji nagłówka: ?naglowek=1, 2 albo 3
+const HV = (new URLSearchParams(location.search).get("naglowek") || "").match(/^[123]$/)?.[0];
+if (HV) document.body.classList.add("hv", "hv" + HV);
+function line() { // cienka oś czasu: dziś – ślub
+  const w = D.w.day, t = today(), n = w ? diff(t, w) : 0; if (n <= 0) return "";
+  const W = Math.min(1180, innerWidth) - 40, at = d => diff(t, d) / n * 100, gap = 2400 / W, g = [], months = [];
+  for (const e of evs()) if (e.day >= t && e.day <= w && !e.done) { const x = at(e.day), l = g.at(-1); l && x - l.x < gap ? l.e.push(e) : g.push({ x, e: [e] }); }
+  const d = dt(t); d.setDate(1); d.setMonth(d.getMonth() + 1);
+  for (; ymd(d) <= w; d.setMonth(d.getMonth() + 1)) months.push(ymd(d));
+  const step = Math.max(1, Math.ceil(months.length / Math.floor(W / 70))), txt = x => esc(x.e.map(e => short(e.day) + " " + e.title).join(", "));
+  return `<div class="tl">${months.filter((_, i) => i % step === 0).filter(m => at(m) < 100 - 6000 / W).map(m => `<span style="left:${at(m)}%">${dt(m).toLocaleDateString("pl-PL", { month: "short" })}</span>`).join("")}<span class="end">ślub</span>
+  ${g.map(x => `<button type="button" style="left:${x.x}%" data-a="day" data-d="${x.e[0].day}" title="${txt(x)}" aria-label="${txt(x)}"><i></i></button>`).join("")}</div>`;
+}
+function headV() {
+  const w = D.w.day, n = w ? diff(today(), w) : null;
+  const date = w ? (HV === "2" ? dt(w).toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit", year: "numeric" }) : dt(w).toLocaleDateString("pl-PL", { day: "numeric", month: "long", year: "numeric" })) : S.edit ? `<button class="hl" type="button" data-a="go-set">Ustaw datę ślubu</button>` : "Data jeszcze nieustalona";
+  return `<div class="hb"><h1>${esc(D.w.name)}</h1><p class="d">${date}</p>${n > 0 ? `<p class="n"><b>${n}</b> ${pl(n, "dzień", "dni", "dni").split(" ")[1]}</p>` : ""}<a class="hl s" href="#${S.edit ? "ustawienia" : "edycja"}">${S.edit ? "Ustawienia" : "Edytuj"}</a></div>${["start", "kalendarz"].includes(S.view) ? line() : ""}`;
+}
 function head() {
+  if (HV) return headV();
   const n = D.w.day ? diff(today(), D.w.day) : null;
   return `${SPRAY}<div class="brand"><div><h1>${esc(D.w.name)}</h1><p class="mut">${D.w.day ? `${long(D.w.day)}${n > 0 ? `, ${n === 1 ? "to już jutro" : "za\u00a0" + pl(n, "dzień", "dni", "dni").replace(" ", "\u00a0")}` : n === 0 ? ", to dziś" : ""}` : "Data jeszcze nieustalona"}</p></div>${S.edit ? `<a class="btn gear" href="#ustawienia">Ustawienia</a>` : `<a class="lnk gear" href="#edycja">Edytuj</a>`}</div>${["start", "kalendarz"].includes(S.view) ? ribbon() : ""}`;
 }
