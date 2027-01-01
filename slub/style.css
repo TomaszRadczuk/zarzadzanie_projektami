@@ -185,3 +185,15 @@ select.st:disabled{opacity:1;appearance:none;color:var(--ink);padding:4px 14px}
 #nav #navl a{max-width:none;min-height:54px;padding:0 var(--pad);font-size:18px;display:flex;align-items:center;border:0;border-top:1px solid #6d2439}
 #nav #navl a[aria-current]{font-weight:700;box-shadow:inset 4px 0 #fff}
 }
+/* goście: numery, edycja zaproszenia, zaznaczanie */
+.no{flex:none;min-width:26px;text-align:right;color:var(--mut);font-size:15px;font-variant-numeric:tabular-nums}
+.sum .big{flex-basis:100%;font-size:18px}.sum .big b{font-size:36px}
+.main.mk{display:flex;align-items:center;gap:12px}
+.bx{flex:none;width:24px;height:24px;border:2px solid var(--blue);border-radius:5px;display:grid;place-items:center}.bx.on{background:var(--blue)}.bx.on::before{content:"";width:6px;height:11px;border:solid var(--onblue);border-width:0 2.5px 2.5px 0;transform:translateY(-1px) rotate(45deg)}
+.mbar{position:sticky;top:calc(54px + env(safe-area-inset-top));z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 14px}.mbar b{flex:1}.mbar .lnk{flex-basis:100%;padding:4px 0}
+.per{border-top:1px solid var(--line);padding:12px 0}.per .pl{display:grid;grid-template-columns:22px 1fr auto;gap:8px 10px;align-items:center}.per .no{min-width:0;text-align:left}
+.per .pl select{grid-column:2}.per .x{border:0;background:none;color:var(--red);min-height:44px;padding:0 4px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.per details{margin-left:32px}.per summary{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:0 5px;color:var(--blue);cursor:pointer;text-decoration:underline;text-underline-offset:3px}.per summary .mut{text-decoration:none}
+.pg{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-bottom:6px}.per.gone .nm{text-decoration:line-through}.per.gone :is(.nm,select,details){opacity:.45;pointer-events:none}
+@media(min-width:700px){.per .pl{grid-template-columns:22px 1fr 200px 70px}.per .pl select{grid-column:3;grid-row:1}.per .x{grid-column:4}}
+@media(max-width:560px){.pg{grid-template-columns:1fr}}
